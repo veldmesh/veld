@@ -50,8 +50,8 @@ Also check these:
 
 - **Access control lists.** Local policy files restrict which peers can connect,
   on which protocols and ports, including outbound-only peers. A network policy
-  signed with an admin key can be added; where both apply, both must allow the
-  connection. Without a policy, traffic is not restricted. You can copy the
+  signed with an admin key can be added; it names the network it is for, and
+  where both apply, both must allow the connection. Without a policy, traffic is not restricted. You can copy the
   signed file to each node yourself, or start `veld-coord` with `-admin-key` and
   send it to connected nodes with `veld policy push`. New `veld policy` commands
   include `check`, `test`, `status`, `keygen`, `sign`, `push` and `reload`. See
@@ -102,6 +102,8 @@ Also check these:
 - Nodes register under their own name instead of `host`.
 - `veld-coord` now shuts down while nodes are connected, instead of waiting for
   them to disconnect.
+- With a coord server, a node that restarted could stay unreachable until the
+  other nodes were restarted too.
 
 ## v0.2.1
 

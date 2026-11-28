@@ -283,7 +283,8 @@ func NewFromConfig(cfg *intconfig.Config) (*Daemon, error) {
 	// Initialize network policy loader (always, so we can load stored policy)
 	// The loader watches the file only if NetworkFile is configured.
 	networkPolicyPath := cfg.Daemon.Policy.NetworkFile
-	d.netPolicyLoader = acl.NewNetworkPolicyLoader(networkPolicyPath, cfg.Node.IdentityPath, adminKeys, d.netPolicySwap)
+	d.netPolicyLoader = acl.NewNetworkPolicyLoader(networkPolicyPath, cfg.Node.IdentityPath, adminKeys,
+		hex.EncodeToString(networkID[:]), d.netPolicySwap)
 
 	// Load stored network policy BEFORE creating TUN (no unfiltered window on restart).
 	// This enforces the highest-version stored policy even if the network file is missing or invalid.
@@ -1168,6 +1169,15 @@ func (d *Daemon) onCoordinatorPolicy(envelope []byte) {
 func (d *Daemon) PushNetworkPolicy(envelope []byte) (int, error) {
 	if d.coordCli == nil {
 		return 0, fmt.Errorf("no coordinator configured")
+	}
+	// The coordinator does not read the policy. Refuse one for another network
+	// here: stored there, no node would apply it, yet it would take a version.
+	env, err := acl.ParseNetworkPolicyEnvelopeUnverified(envelope)
+	if err != nil {
+		return 0, err
+	}
+	if err := env.Policy.CheckNetwork(hex.EncodeToString(d.networkID[:])); err != nil {
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

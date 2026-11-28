@@ -650,6 +650,9 @@ func runPolicyCheck(cobraCmd *cobra.Command, args []string) error {
 	// Print resolved policy summary
 	out := &printer{w: cobraCmd.OutOrStdout()}
 	out.Printf("Policy OK (version %d)\n", p.Version)
+	if p.NetworkID != "" {
+		out.Printf("  Network: %s\n", p.NetworkID)
+	}
 	out.Printf("  Default: %s\n", p.Default)
 	out.Printf("  Peers (%d):\n", len(p.Peers))
 	for name, key := range p.Peers {

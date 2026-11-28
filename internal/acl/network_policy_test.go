@@ -160,6 +160,7 @@ func TestParseAdminKeys_WrongLength(t *testing.T) {
 func TestSignPolicy(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -200,6 +201,7 @@ ports = ["tcp/22"]
 func TestSignPolicy_InvalidPolicy(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 # missing default
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -219,6 +221,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 func TestParseNetworkPolicyEnvelope(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -270,6 +273,7 @@ ports = ["tcp/22"]
 func TestParseNetworkPolicyEnvelope_NoAdminKeys(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -298,6 +302,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 func TestParseNetworkPolicyEnvelope_UnpinnedSigner(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -332,6 +337,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 func TestParseNetworkPolicyEnvelope_InvalidSignature(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -364,6 +370,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 func TestParseNetworkPolicyEnvelope_Truncated(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -396,6 +403,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 func TestParseNetworkPolicyEnvelope_InvalidMagic(t *testing.T) {
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -449,6 +457,7 @@ func TestParseNetworkPolicyEnvelope_TrailingBytes(t *testing.T) {
 	// Create a valid envelope
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -483,6 +492,7 @@ func TestWriteNetworkPolicyFile(t *testing.T) {
 
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -527,6 +537,7 @@ ports = ["tcp/22"]
 	// Write higher version (should succeed)
 	policyTOMLv2 := `
 version = 2
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -563,6 +574,7 @@ func TestNetworkPolicyStore(t *testing.T) {
 
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -642,6 +654,7 @@ func TestNetworkPolicyStore_RollbackProtection(t *testing.T) {
 	// Store version 2 first
 	policyTOMLv2 := `
 version = 2
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -661,6 +674,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	// Try to store version 1 (rollback) - should fail
 	policyTOMLv1 := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -698,6 +712,7 @@ func TestLoadNetworkPolicy(t *testing.T) {
 
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -718,7 +733,7 @@ ports = ["tcp/22"]
 	}
 
 	// Load the network policy
-	loaded, stored, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys)
+	loaded, stored, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1")
 	if err != nil {
 		t.Fatalf("LoadNetworkPolicy: %v", err)
 	}
@@ -739,7 +754,7 @@ ports = ["tcp/22"]
 	}
 
 	// Load again - should use stored version
-	loaded2, stored2, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys)
+	loaded2, stored2, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1")
 	if err != nil {
 		t.Fatalf("LoadNetworkPolicy second: %v", err)
 	}
@@ -772,6 +787,7 @@ func TestLoadNetworkPolicy_RollbackRejected(t *testing.T) {
 	// Write and load version 2
 	policyTOMLv2 := `
 version = 2
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -783,7 +799,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	if err := WriteNetworkPolicyFile(policyPath, envelope2, 2); err != nil {
 		t.Fatalf("Write v2: %v", err)
 	}
-	if _, _, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys); err != nil {
+	if _, _, err := LoadNetworkPolicy(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"); err != nil {
 		t.Fatalf("Load v2: %v", err)
 	}
 
@@ -791,6 +807,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	// Bypass WriteNetworkPolicyFile which would refuse the overwrite
 	policyTOMLv1 := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -802,7 +819,7 @@ alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 	if err := os.WriteFile(policyPath, envelope1, 0o600); err != nil {
 		t.Fatalf("Write v1: %v", err)
 	}
-	_, _, err = LoadNetworkPolicy(policyPath, identityPath, adminKeys)
+	_, _, err = LoadNetworkPolicy(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1")
 	if err == nil {
 		t.Fatal("expected error for rollback")
 	}
@@ -831,6 +848,7 @@ func TestNetworkPolicyLoader(t *testing.T) {
 
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -851,7 +869,7 @@ ports = ["tcp/22"]
 	}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	if err := loader.Load(); err != nil {
 		t.Fatalf("loader.Load: %v", err)
@@ -881,7 +899,7 @@ func TestNetworkPolicyLoader_NoAdminKeys(t *testing.T) {
 	policyPath := filepath.Join(tmpDir, "policy.signed")
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", map[[32]byte]struct{}{}, swap)
+	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", map[[32]byte]struct{}{}, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	if err := loader.Load(); err != nil {
 		t.Fatalf("loader.Load: %v", err)
@@ -912,7 +930,7 @@ func TestNetworkPolicyLoader_NoFile(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	if err := loader.Load(); err != nil {
 		t.Fatalf("loader.Load: %v", err)
@@ -948,7 +966,7 @@ func TestNetworkPolicyLoader_InvalidFile(t *testing.T) {
 	}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Load should not return error (logs and keeps current policy, which is nil initially)
 	if err := loader.Load(); err != nil {
@@ -982,6 +1000,7 @@ func TestNetworkPolicyLoader_StoredPolicyPersists(t *testing.T) {
 	// First, write and load a valid policy to populate the store
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -1002,7 +1021,7 @@ ports = ["tcp/22"]
 	}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	if err := loader.Load(); err != nil {
 		t.Fatalf("loader.Load: %v", err)
@@ -1053,6 +1072,7 @@ func TestNetworkPolicyLoader_LoadStoredPolicy(t *testing.T) {
 
 	policyTOML := `
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -1074,7 +1094,7 @@ ports = ["tcp/22"]
 
 	// Load once to populate the store
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 	if err := loader.Load(); err != nil {
 		t.Fatalf("loader.Load: %v", err)
 	}
@@ -1082,7 +1102,7 @@ ports = ["tcp/22"]
 	// Now create a new loader with no policy file but same identity path
 	// It should load the stored policy
 	swap2 := &PolicySwap{}
-	loader2 := NewNetworkPolicyLoader("", identityPath, adminKeys, swap2)
+	loader2 := NewNetworkPolicyLoader("", identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap2)
 	if err := loader2.LoadStoredPolicy(); err != nil {
 		t.Fatalf("loader.LoadStoredPolicy: %v", err)
 	}
@@ -1111,7 +1131,7 @@ func TestNetworkPolicyLoader_WaitIdempotent(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// First Wait should succeed
 	loader.Wait()
@@ -1272,7 +1292,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_OK(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Create a valid envelope
 	envelopeV1 := signPolicyEnvelope(t, 1, privKey)
@@ -1301,7 +1321,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_NoAdminKeys(t *testing.T) {
 	policyPath := filepath.Join(tmpDir, "policy.signed")
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", map[[32]byte]struct{}{}, swap)
+	loader := NewNetworkPolicyLoader(policyPath, "/tmp/identity.json", map[[32]byte]struct{}{}, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	adminPriv, _, _ := GenerateAdminKey()
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
@@ -1334,7 +1354,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_InvalidEnvelope(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Create an invalid envelope (corrupt signature)
 	envelope := signPolicyEnvelope(t, 1, privKey)
@@ -1368,7 +1388,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_VersionNotHigher(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Store version 2 first via the store directly
 	store := NewNetworkPolicyStore(identityPath)
@@ -1398,7 +1418,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_VersionNotHigher(t *testing.T) {
 	}
 
 	// Different content under the same version must be refused.
-	other, err := SignPolicy("version = 2\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", privKey)
+	other, err := SignPolicy("version = 2\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", privKey)
 	if err != nil {
 		t.Fatalf("SignPolicy: %v", err)
 	}
@@ -1443,7 +1463,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_UnpinnedSigner(t *testing.T) {
 	adminKeys[pubKey1Arr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Sign with key 2 (not pinned)
 	privKey3, _, _ := GenerateAdminKey()
@@ -1478,7 +1498,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_RefusedLoggedOnce(t *testing.T) {
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Store version 2 first
 	store := NewNetworkPolicyStore(identityPath)
@@ -1547,7 +1567,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_DifferentVersionsLoggedSeparately(t *
 	adminKeys[pubKeyArr] = struct{}{}
 
 	swap := &PolicySwap{}
-	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, swap)
+	loader := NewNetworkPolicyLoader(policyPath, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", swap)
 
 	// Store version 3 first
 	store := NewNetworkPolicyStore(identityPath)
@@ -1608,6 +1628,7 @@ func TestNetworkPolicyLoader_StoreEnvelope_DifferentVersionsLoggedSeparately(t *
 func signPolicyEnvelope(t *testing.T, version int, adminPriv ed25519.PrivateKey) []byte {
 	t.Helper()
 	policyTOML := fmt.Sprintf(`version = %d
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

@@ -83,6 +83,7 @@ func generateAdminKeyPair(t *testing.T) (ed25519.PrivateKey, [32]byte) {
 func signPolicyEnvelope(t *testing.T, version int, adminPriv ed25519.PrivateKey) []byte {
 	t.Helper()
 	policyTOML := fmt.Sprintf(`version = %d
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

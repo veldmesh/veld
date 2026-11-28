@@ -119,6 +119,7 @@ type PeerKey [32]byte
 // Policy represents a parsed and validated ACL policy.
 type Policy struct {
 	Version      int
+	NetworkID    string // network a signed policy is for; empty in local policy files
 	Default      DefaultAction
 	Peers        map[string]PeerKey  // name -> Ed25519 public key
 	Tags         map[string][]string // tag name -> list of peer names
@@ -154,6 +155,7 @@ func ParsePolicy(src string) (*Policy, []string, error) {
 // rawPolicy is the intermediate representation for TOML decoding.
 type rawPolicy struct {
 	Version      int                 `toml:"version"`
+	NetworkID    string              `toml:"network_id"`
 	Default      string              `toml:"default"`
 	Peers        map[string]string   `toml:"peers"`
 	Tags         map[string][]string `toml:"tags"`
@@ -177,6 +179,11 @@ func (r *rawPolicy) validateAndCompile() (*Policy, []string, error) {
 	// Validate version
 	if r.Version <= 0 {
 		return nil, warnings, errors.New("policy: version must be a positive integer")
+	}
+
+	networkID, err := normalizeNetworkID(r.NetworkID)
+	if err != nil {
+		return nil, warnings, fmt.Errorf("policy: %w", err)
 	}
 
 	// Validate default
@@ -279,6 +286,7 @@ func (r *rawPolicy) validateAndCompile() (*Policy, []string, error) {
 	}
 
 	return &Policy{
+		NetworkID:    networkID,
 		Version:      r.Version,
 		Default:      defaultAction,
 		Peers:        peers,

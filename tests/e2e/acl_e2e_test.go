@@ -156,13 +156,13 @@ func TestACL_E2E_ThreePeers(t *testing.T) {
 	peerCHex := hex.EncodeToString(peerCID[:])
 
 	// Policy A: A can start connections to B on tcp/8080
-	policyA := "version = 1\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\ncarol = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n"
+	policyA := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\ncarol = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n"
 
 	// Policy B: B allows inbound from A and C on tcp/8080
-	policyB := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\ncarol = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n[[rule]]\nfrom = \"carol\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n"
+	policyB := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\ncarol = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n[[rule]]\nfrom = \"carol\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n"
 
 	// Policy C: C can start connections to B on tcp/8080, but C is outbound-only
-	policyC := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\nself  = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n[outbound_only]\npeers = [\"self\"]\n"
+	policyC := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\nself  = \"ed25519:" + peerCHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n[outbound_only]\npeers = [\"self\"]\n"
 
 	sessAB_init, sessAB_resp := newTestSessionPair(t, idA, idB)
 	sessAC_init, sessAC_resp := newTestSessionPair(t, idA, idC)
@@ -420,14 +420,14 @@ func TestACL_E2E_CombinedLocalNetworkPolicy(t *testing.T) {
 	peerBHex := hex.EncodeToString(peerBID[:])
 
 	// Local policy on A: allows A to start connections to B on tcp/8080
-	localPolicyA := "version = 1\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n"
+	localPolicyA := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\"]\n"
 
 	// Local policy on B: allows inbound from A on tcp/8080
-	localPolicyB := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n"
+	localPolicyB := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\"]\n"
 
 	// Network policy: denies A->B on tcp/8080 (stricter than local)
 	// This network policy will be applied on both peers
-	networkPolicyTOML := "version = 2\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n# No rules allowing alice->bob, so default deny applies\n"
+	networkPolicyTOML := "version = 2\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n# No rules allowing alice->bob, so default deny applies\n"
 
 	// Generate admin key for signing network policy
 	adminPriv, adminPub, err := acl.GenerateAdminKey()
@@ -516,11 +516,11 @@ func TestACL_E2E_CombinedLocalNetworkPolicy(t *testing.T) {
 
 	// Set up network policy loaders
 	adminKeys := map[[32]byte]struct{}{adminPubKeyArray: {}}
-	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, netPolicySwapA)
+	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapA)
 	if err := netLoaderA.Load(); err != nil {
 		t.Fatalf("load network policy A: %v", err)
 	}
-	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, netPolicySwapB)
+	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapB)
 	if err := netLoaderB.Load(); err != nil {
 		t.Fatalf("load network policy B: %v", err)
 	}
@@ -610,16 +610,16 @@ func TestACL_E2E_NetworkPolicySwapRevokesFlows(t *testing.T) {
 	peerBHex := hex.EncodeToString(peerBID[:])
 
 	// Local policy on A: allows A to start connections to B on tcp/8080 and tcp/8081
-	localPolicyA := "version = 1\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	localPolicyA := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Local policy on B: allows inbound from A on tcp/8080 and tcp/8081
-	localPolicyB := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	localPolicyB := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Network policy v1: allows both tcp/8080 and tcp/8081
-	networkPolicyV1 := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	networkPolicyV1 := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Network policy v2: allows only tcp/8081 (stricter - removes tcp/8080)
-	networkPolicyV2 := "version = 2\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8081\"]\n"
+	networkPolicyV2 := "version = 2\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8081\"]\n"
 
 	// Generate admin key for signing network policy
 	adminPriv, adminPub, err := acl.GenerateAdminKey()
@@ -707,11 +707,11 @@ func TestACL_E2E_NetworkPolicySwapRevokesFlows(t *testing.T) {
 
 	// Set up network policy loaders
 	adminKeys := map[[32]byte]struct{}{adminPubKeyArray: {}}
-	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, netPolicySwapA)
+	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapA)
 	if err := netLoaderA.Load(); err != nil {
 		t.Fatalf("load network policy A: %v", err)
 	}
-	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, netPolicySwapB)
+	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapB)
 	if err := netLoaderB.Load(); err != nil {
 		t.Fatalf("load network policy B: %v", err)
 	}
@@ -906,16 +906,16 @@ func TestACL_E2E_ReplyToOutbound_AfterNetworkPolicySwap(t *testing.T) {
 	peerBHex := hex.EncodeToString(peerBID[:])
 
 	// Local policy on A: allows A to start connections to B on tcp/8080 and tcp/8081
-	localPolicyA := "version = 1\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	localPolicyA := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nself = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"self\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Local policy on B: allows inbound from A on tcp/8080 and tcp/8081
-	localPolicyB := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	localPolicyB := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nself  = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"self\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Network policy v1: allows both tcp/8080 and tcp/8081
-	networkPolicyV1 := "version = 1\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
+	networkPolicyV1 := "version = 1\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8080\", \"tcp/8081\"]\n"
 
 	// Network policy v2: allows only tcp/8081 (stricter - removes tcp/8080)
-	networkPolicyV2 := "version = 2\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8081\"]\n"
+	networkPolicyV2 := "version = 2\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"deny\"\n[peers]\nalice = \"ed25519:" + peerAHex + "\"\nbob   = \"ed25519:" + peerBHex + "\"\n[[rule]]\nfrom = \"alice\"\nto   = \"bob\"\nports = [\"tcp/8081\"]\n"
 
 	// Generate admin key for signing network policy
 	adminPriv, adminPub, err := acl.GenerateAdminKey()
@@ -1003,11 +1003,11 @@ func TestACL_E2E_ReplyToOutbound_AfterNetworkPolicySwap(t *testing.T) {
 
 	// Set up network policy loaders
 	adminKeys := map[[32]byte]struct{}{adminPubKeyArray: {}}
-	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, netPolicySwapA)
+	netLoaderA := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileA, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapA)
 	if err := netLoaderA.Load(); err != nil {
 		t.Fatalf("load network policy A: %v", err)
 	}
-	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, netPolicySwapB)
+	netLoaderB := acl.NewNetworkPolicyLoader(netPolicyFile, localPolicyFileB, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwapB)
 	if err := netLoaderB.Load(); err != nil {
 		t.Fatalf("load network policy B: %v", err)
 	}

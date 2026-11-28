@@ -113,6 +113,9 @@ func ParseNetworkPolicyEnvelope(data []byte, adminKeys map[[32]byte]struct{}) (*
 	if err != nil {
 		return nil, fmt.Errorf("parse policy payload: %w", err)
 	}
+	if p.NetworkID == "" {
+		return nil, errPolicyHasNoNetwork
+	}
 
 	return &NetworkPolicyEnvelope{
 		Policy:       p,
@@ -162,6 +165,9 @@ func SignPolicy(policyTOML string, adminKey ed25519.PrivateKey) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("invalid policy: %w", err)
 	}
+	if p.NetworkID == "" {
+		return nil, fmt.Errorf("invalid policy: %w", errPolicyHasNoNetwork)
+	}
 
 	// Canonicalize the policy TOML (re-encode to ensure consistent format)
 	canonicalTOML, err := canonicalizePolicy(p)
@@ -206,6 +212,7 @@ func canonicalizePolicy(p *Policy) (string, error) {
 	}
 	type canonicalPolicy struct {
 		Version      int                   `toml:"version"`
+		NetworkID    string                `toml:"network_id,omitempty"`
 		Default      string                `toml:"default"`
 		Peers        map[string]string     `toml:"peers"`
 		Tags         map[string][]string   `toml:"tags"`
@@ -214,6 +221,7 @@ func canonicalizePolicy(p *Policy) (string, error) {
 	}
 
 	cp := canonicalPolicy{
+		NetworkID:    p.NetworkID,
 		Version:      p.Version,
 		Default:      p.Default.String(),
 		Peers:        make(map[string]string, len(p.Peers)),
@@ -366,6 +374,11 @@ func (s *NetworkPolicyStore) Load(adminKeys map[[32]byte]struct{}) (*NetworkPoli
 		return nil, nil
 	}
 
+	if env.Policy.NetworkID == "" {
+		log.Printf("network policy: stored policy names no network, ignoring it")
+		return nil, nil
+	}
+
 	// Now verify the full envelope with admin keys
 	env, err = ParseNetworkPolicyEnvelope(data, adminKeys)
 	if err != nil {
@@ -389,7 +402,8 @@ func (s *NetworkPolicyStore) Store(env *NetworkPolicyEnvelope, adminKeys map[[32
 	existingData, err := os.ReadFile(s.path)
 	if err == nil {
 		existingEnv, err := ParseNetworkPolicyEnvelope(existingData, adminKeys)
-		if err == nil && existingEnv.Version >= env.Version {
+		// Versions only order policies of the same network.
+		if err == nil && existingEnv.Policy.NetworkID == env.Policy.NetworkID && existingEnv.Version >= env.Version {
 			return false, fmt.Errorf("version %d not higher than stored version %d", env.Version, existingEnv.Version)
 		}
 	}
@@ -414,10 +428,23 @@ type LoadedNetworkPolicy struct {
 	Age       string // human-readable age
 }
 
+// storedForNetwork returns the stored policy if it is for networkID. A node
+// moved to another network has no stored policy for it yet.
+func storedForNetwork(env *NetworkPolicyEnvelope, networkID string) *NetworkPolicyEnvelope {
+	if env == nil {
+		return nil
+	}
+	if err := env.Policy.CheckNetwork(networkID); err != nil {
+		log.Printf("network policy: ignoring stored policy: %v", err)
+		return nil
+	}
+	return env
+}
+
 // LoadNetworkPolicy loads a network policy from a file, verifies it against admin keys,
 // checks version against the store, and persists if accepted.
 // Returns the loaded policy and whether it was newly stored (vs already stored).
-func LoadNetworkPolicy(policyPath, identityPath string, adminKeys map[[32]byte]struct{}) (*LoadedNetworkPolicy, bool, error) {
+func LoadNetworkPolicy(policyPath, identityPath string, adminKeys map[[32]byte]struct{}, networkID string) (*LoadedNetworkPolicy, bool, error) {
 	store := NewNetworkPolicyStore(identityPath)
 
 	// Read and verify the new policy file
@@ -426,11 +453,16 @@ func LoadNetworkPolicy(policyPath, identityPath string, adminKeys map[[32]byte]s
 		return nil, false, fmt.Errorf("read network policy file: %w", err)
 	}
 
+	if err := newEnv.Policy.CheckNetwork(networkID); err != nil {
+		return nil, false, err
+	}
+
 	// Load existing stored policy
 	storedEnv, err := store.Load(adminKeys)
 	if err != nil {
 		return nil, false, fmt.Errorf("load stored policy: %w", err)
 	}
+	storedEnv = storedForNetwork(storedEnv, networkID)
 
 	// If we have a stored policy and the new one is not higher version, check if it's the same version
 	if storedEnv != nil && newEnv.Version <= storedEnv.Version {
@@ -480,7 +512,7 @@ func LoadNetworkPolicy(policyPath, identityPath string, adminKeys map[[32]byte]s
 // Returns the loaded policy or (nil, nil) if no stored policy exists or admin keys are empty.
 // Does not read from the network policy file - only from the store.
 // This is called at daemon startup to enforce the stored policy before the tunnel comes up.
-func LoadNetworkPolicyFromStore(identityPath string, adminKeys map[[32]byte]struct{}) (*LoadedNetworkPolicy, error) {
+func LoadNetworkPolicyFromStore(identityPath string, adminKeys map[[32]byte]struct{}, networkID string) (*LoadedNetworkPolicy, error) {
 	if len(adminKeys) == 0 {
 		return nil, nil
 	}
@@ -489,6 +521,7 @@ func LoadNetworkPolicyFromStore(identityPath string, adminKeys map[[32]byte]stru
 	if err != nil {
 		return nil, fmt.Errorf("load stored network policy: %w", err)
 	}
+	storedEnv = storedForNetwork(storedEnv, networkID)
 	if storedEnv == nil {
 		return nil, nil
 	}
@@ -620,6 +653,7 @@ type NetworkPolicyLoader struct {
 	loggedEmptyKeys bool             // whether we've logged the "no admin keys" message
 	lastModTime     time.Time        // for debouncing file events
 	refusedVersions map[int]struct{} // versions we've logged a refusal for
+	networkID       string           // the node's network, 32 hex characters
 	// applyMu makes "compare versions, persist, swap" one step. The file
 	// watcher, SIGHUP, IPC reload and the coordinator all apply policies, and
 	// without it an older one could be swapped in last.
@@ -631,11 +665,13 @@ type NetworkPolicyLoader struct {
 // identityPath is the path to the node's identity file (store lives next to it).
 // adminKeys is the set of pinned admin public keys.
 // swap is the PolicySwap to update with the compiled network policy.
-func NewNetworkPolicyLoader(policyPath, identityPath string, adminKeys map[[32]byte]struct{}, swap *PolicySwap) *NetworkPolicyLoader {
+// networkID is the node's network: only policies naming it are applied.
+func NewNetworkPolicyLoader(policyPath, identityPath string, adminKeys map[[32]byte]struct{}, networkID string, swap *PolicySwap) *NetworkPolicyLoader {
 	return &NetworkPolicyLoader{
 		path:            policyPath,
 		identityPath:    identityPath,
 		adminKeys:       adminKeys,
+		networkID:       networkID,
 		swap:            swap,
 		stopCh:          make(chan struct{}),
 		dropCounters:    NewDropCounters(),
@@ -682,7 +718,7 @@ func (l *NetworkPolicyLoader) Load() error {
 		return nil
 	}
 
-	loaded, _, err := LoadNetworkPolicy(l.path, l.identityPath, l.adminKeys)
+	loaded, _, err := LoadNetworkPolicy(l.path, l.identityPath, l.adminKeys, l.networkID)
 	if err != nil {
 		// Invalid file - log error and keep current policy
 		log.Printf("network policy: load error: %v, keeping stored policy", err)
@@ -718,7 +754,7 @@ func (l *NetworkPolicyLoader) LoadStoredPolicy() error {
 		return nil
 	}
 
-	loaded, err := LoadNetworkPolicyFromStore(l.identityPath, l.adminKeys)
+	loaded, err := LoadNetworkPolicyFromStore(l.identityPath, l.adminKeys, l.networkID)
 	if err != nil {
 		log.Printf("network policy: load stored policy error: %v", err)
 		return nil // Don't fail startup
@@ -883,6 +919,9 @@ func (l *NetworkPolicyLoader) StoreEnvelope(envelope []byte) (bool, error) {
 	env, err := ParseNetworkPolicyEnvelope(envelope, l.adminKeys)
 	if err != nil {
 		log.Printf("network policy: invalid envelope from coordinator: %v", err)
+		return false, err
+	}
+	if err := env.Policy.CheckNetwork(l.networkID); err != nil {
 		return false, err
 	}
 

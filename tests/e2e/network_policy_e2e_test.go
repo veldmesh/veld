@@ -46,6 +46,7 @@ func signPolicyEnvelope(t *testing.T, version int, adminPriv ed25519.PrivateKey)
 	t.Helper()
 	policyTOML := fmt.Sprintf(`
 version = %d
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -336,7 +337,7 @@ func TestNetworkPolicy_MaliciousCoord_RefusedByPeers(t *testing.T) {
 	adminKeys[adminPub] = struct{}{}
 
 	// Don't write to file - just use the loader with empty file
-	loader := acl.NewNetworkPolicyLoader(netPolicyFile, identityPath, adminKeys, netPolicySwap)
+	loader := acl.NewNetworkPolicyLoader(netPolicyFile, identityPath, adminKeys, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", netPolicySwap)
 	err = loader.Load()
 	if err != nil {
 		t.Fatalf("loader.Load: %v", err)
@@ -362,7 +363,7 @@ func TestNetworkPolicy_MaliciousCoord_RefusedByPeers(t *testing.T) {
 	}
 
 	// Test: different content under the same version (v2) should be refused
-	envelopeV2b, err := acl.SignPolicy("version = 2\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", adminPriv)
+	envelopeV2b, err := acl.SignPolicy("version = 2\nnetwork_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1\"\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", adminPriv)
 	if err != nil {
 		t.Fatalf("SignPolicy: %v", err)
 	}
