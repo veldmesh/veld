@@ -75,6 +75,7 @@ func newCoordServerWithNetwork(t *testing.T, adminKeys []string) (*grpc.Server, 
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+	t.Cleanup(func() { _ = reg.Close() })
 
 	cidr := netip.MustParsePrefix("10.99.0.0/24")
 	testNet := coordcore.Network{ID: "test-net", CIDR: cidr, Name: "Test Network"}
@@ -99,6 +100,11 @@ func newCoordServerWithNetwork(t *testing.T, adminKeys []string) (*grpc.Server, 
 	coordv1.RegisterCoordServer(grpcServer, coordServer)
 
 	go grpcServer.Serve(listener)
+
+	t.Cleanup(func() {
+		grpcServer.Stop()
+		listener.Close()
+	})
 
 	return grpcServer, reg, bus, listener
 }
@@ -227,7 +233,7 @@ func TestNetworkPolicy_PushAndWatch_DeliversToTwoPeers(t *testing.T) {
 		}
 	case err := <-errCh:
 		t.Fatalf("Recv peer1 after push: %v", err)
-	case <-time.After(15 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for NETWORK_POLICY event on peer1")
 	}
 
@@ -414,6 +420,7 @@ func TestNetworkPolicy_CoordRestart_KeepsBlob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+	t.Cleanup(func() { _ = reg.Close() })
 
 	cidr := netip.MustParsePrefix("10.99.0.0/24")
 	testNet := coordcore.Network{ID: "test-net", CIDR: cidr, Name: "Test Network"}
@@ -446,6 +453,7 @@ func TestNetworkPolicy_CoordRestart_KeepsBlob(t *testing.T) {
 	client1, conn1 := connectClient(t, listener1)
 	defer conn1.Close()
 	defer grpcServer1.Stop()
+	defer listener1.Close()
 
 	// Register peer and push policy
 	id1, _ := crypto.Generate()

@@ -31,6 +31,7 @@ func testServerWithAdminKeys(t *testing.T, adminKeys []string) (*Server, *Regist
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+	t.Cleanup(func() { _ = reg.Close() })
 
 	cidr := netip.MustParsePrefix("10.99.0.0/24")
 	net := coordcore.Network{ID: "test-net", CIDR: cidr, Name: "Test Network"}
@@ -157,7 +158,8 @@ func TestServer_PushNetworkPolicy_InvalidToken(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
 
@@ -177,7 +179,8 @@ func TestServer_PushNetworkPolicy_NetworkNotFound(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
 
@@ -194,7 +197,8 @@ func TestServer_PushNetworkPolicy_NetworkNotFound(t *testing.T) {
 
 // TestServer_PushNetworkPolicy_NoAdminKeys verifies that push fails when no admin keys are pinned.
 func TestServer_PushNetworkPolicy_NoAdminKeys(t *testing.T) {
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{})
+	defer reg.Close()
 
 	adminPriv, _ := generateAdminKeyPair(t)
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
@@ -218,7 +222,8 @@ func TestServer_PushNetworkPolicy_UnpinnedSigner(t *testing.T) {
 	// Create admin key 2 (not pinned)
 	adminPriv2, _ := generateAdminKeyPair(t)
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64_1})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64_1})
+	defer reg.Close()
 
 	// Sign with admin key 2 (not pinned)
 	envelope := signPolicyEnvelope(t, 1, adminPriv2)
@@ -239,7 +244,8 @@ func TestServer_PushNetworkPolicy_InvalidSignature(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
 	// Corrupt the signature
@@ -261,7 +267,8 @@ func TestServer_PushNetworkPolicy_SizeExceeded(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	// Create a large envelope (over 256 KiB)
 	largeEnvelope := make([]byte, maxNetworkPolicySize+1)
@@ -334,7 +341,8 @@ func TestServer_PushNetworkPolicy_VersionMonotonicity(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	// Push version 2 first
 	envelopeV2 := signPolicyEnvelope(t, 2, adminPriv)
@@ -369,6 +377,7 @@ func TestServer_PushNetworkPolicy_CrossAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+	t.Cleanup(func() { _ = reg.Close() })
 
 	cidr := netip.MustParsePrefix("10.99.0.0/24")
 	net := coordcore.Network{ID: "test-net", CIDR: cidr, Name: "Test Network"}
@@ -420,7 +429,8 @@ func TestServer_PushNetworkPolicy_WatchDeliversEvent(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	// Start Watch
 	stream := newFakeWatchStream()
@@ -513,7 +523,8 @@ func TestServer_PushNetworkPolicy_InvalidEnvelopeFormat(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, peerIDStr := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	// Create malformed envelope (wrong magic)
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
@@ -535,7 +546,8 @@ func TestServer_PushNetworkPolicy_PeerNotInNetwork(t *testing.T) {
 	adminPriv, adminPub := generateAdminKeyPair(t)
 	adminKeyB64 := base64.StdEncoding.EncodeToString(adminPub[:])
 
-	srv, _, peerID, _ := testServerWithAdminKeys(t, []string{adminKeyB64})
+	srv, reg, peerID, _ := testServerWithAdminKeys(t, []string{adminKeyB64})
+	defer reg.Close()
 
 	envelope := signPolicyEnvelope(t, 1, adminPriv)
 
