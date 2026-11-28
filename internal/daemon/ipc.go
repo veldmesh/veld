@@ -252,7 +252,7 @@ func (s *IPCServer) handlePolicyPush(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Read the envelope from the request body
-	body, err := io.ReadAll(io.LimitReader(r.Body, 256<<10)) // 256 KiB max
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10)) // 256 KiB max
 	if err != nil {
 		http.Error(w, "read request body: "+err.Error(), http.StatusBadRequest)
 		return

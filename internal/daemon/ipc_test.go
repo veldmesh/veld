@@ -1024,7 +1024,7 @@ func TestIPCServer_PolicyPush_MethodNotAllowed(t *testing.T) {
 	}
 }
 
-// TestIPCServer_PolicyPush_EnvelopeSizeLimit tests that envelopes exceeding 256 KiB are truncated by LimitReader.
+// TestIPCServer_PolicyPush_EnvelopeSizeLimit tests that envelopes exceeding 256 KiB are rejected, not truncated.
 func TestIPCServer_PolicyPush_EnvelopeSizeLimit(t *testing.T) {
 	socketPath := tempSock(t)
 
@@ -1058,15 +1058,11 @@ func TestIPCServer_PolicyPush_EnvelopeSizeLimit(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// The IPC handler reads with LimitReader(256 KiB), so it will only read 256 KiB
-	// and then the pusher will receive a truncated envelope. The handler doesn't explicitly
-	// check the size before calling the pusher, but the LimitReader caps it.
-	// This test verifies the pusher gets called with a truncated envelope (256 KiB).
-	if !pusher.pushCalled {
-		t.Error("expected PushNetworkPolicy to be called (with truncated envelope)")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", resp.StatusCode)
 	}
-	if len(pusher.lastEnvelope) != 256<<10 {
-		t.Errorf("expected envelope to be truncated to 256 KiB, got %d bytes", len(pusher.lastEnvelope))
+	if pusher.pushCalled {
+		t.Error("an oversized envelope must not reach the coordinator")
 	}
 }
 

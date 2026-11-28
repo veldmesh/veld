@@ -539,27 +539,7 @@ func NewFromConfig(cfg *intconfig.Config) (*Daemon, error) {
 
 		d.coordCli.OnSignal = d.natMgr.DeliverSignal
 
-		d.coordCli.OnNetworkPolicy = func(envelope []byte) {
-			if d.netPolicyLoader != nil {
-				stored, err := d.netPolicyLoader.StoreEnvelope(envelope)
-				if err != nil {
-					log.Printf("network policy: store envelope failed: %v", err)
-				}
-				// Track coordinator's policy version from the envelope ONLY after successful verification
-				d.mu.Lock()
-				if stored {
-					version, err := acl.ExtractPolicyVersionFromEnvelope(envelope)
-					if err == nil {
-						d.coordPolicyVer = version
-						d.coordPolicyRefused = false
-					}
-				} else {
-					// Envelope was refused (invalid or lower version)
-					d.coordPolicyRefused = true
-				}
-				d.mu.Unlock()
-			}
-		}
+		d.coordCli.OnNetworkPolicy = d.onCoordinatorPolicy
 
 		// When the coordinator assigns a VPN address, create the TUN so the
 		// data plane comes up. Extracted for direct testability.
@@ -629,9 +609,6 @@ func (d *Daemon) startSIGHUPHandler() {
 					log.Printf("network policy: reload failed: %v", err)
 				}
 			}
-			// Update the combined policy decider
-			d.policyDecider = d.policyLoader.CombinedPolicy()
-			d.disp.SetPolicyDecider(d.policyDecider)
 		}
 	}()
 }
@@ -1163,10 +1140,27 @@ func (d *Daemon) ReloadNetworkPolicy() error {
 	if err := d.netPolicyLoader.Reload(); err != nil {
 		return err
 	}
-	// Update the combined policy decider (reads from swap at decision time, but update for consistency)
-	d.policyDecider = d.policyLoader.CombinedPolicy()
-	d.disp.SetPolicyDecider(d.policyDecider)
 	return nil
+}
+
+// onCoordinatorPolicy applies a policy envelope received from the coordinator
+// and records the outcome for "veld policy status".
+func (d *Daemon) onCoordinatorPolicy(envelope []byte) {
+	if d.netPolicyLoader == nil {
+		return
+	}
+	version := 0
+	_, err := d.netPolicyLoader.StoreEnvelope(envelope)
+	if err == nil {
+		version, err = acl.ExtractPolicyVersionFromEnvelope(envelope)
+	}
+	if err != nil {
+		log.Printf("network policy: refused the coordinator's policy: %v", err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.coordPolicyRefused = err != nil
+	d.coordPolicyVer = version // 0 when refused
 }
 
 // PushNetworkPolicy pushes a signed network policy envelope to the coordinator.

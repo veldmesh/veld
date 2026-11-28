@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"flag"
 	"fmt"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +25,7 @@ import (
 	coordcore "github.com/veldmesh/veld/coord/core"
 	coordserver "github.com/veldmesh/veld/coord/server"
 	coordv1 "github.com/veldmesh/veld/gen/veld/coord/v1"
+	"github.com/veldmesh/veld/internal/acl"
 )
 
 func main() {
@@ -41,7 +44,13 @@ func main() {
 		"peer registration TTL; peers not seen for this long are pruned (0 disables the sweep)")
 	sweepInterval := flag.Duration("sweep-interval", coordserver.DefaultSweepInterval,
 		"how often the stale-peer sweep runs (minimum one minute; shorter values are clamped up)")
+	var adminKeys stringList
+	flag.Var(&adminKeys, "admin-key", "network policy admin public key (ed25519:<base64 or hex>, from `veld policy keygen`) "+
+		"for -network-id; repeat for several. Replaces the stored keys; when omitted, stored keys are kept")
 	flag.Parse()
+	if len(adminKeys) > 0 && *networkID == "" {
+		log.Fatalf("-admin-key requires -network-id")
+	}
 	if *tokenStr == "" {
 		*tokenStr = os.Getenv("VELD_COORD_TOKEN")
 	}
@@ -72,6 +81,13 @@ func main() {
 				log.Printf("warn: CreateNetwork: %v", err)
 			}
 		}
+	}
+
+	if len(adminKeys) > 0 {
+		if err := pinAdminKeys(reg, *networkID, "account-1", adminKeys); err != nil {
+			log.Fatalf("-admin-key: %v", err)
+		}
+		log.Printf("network %s: %d policy admin key(s) pinned", *networkID, len(adminKeys))
 	}
 
 	// Build token store
@@ -149,5 +165,52 @@ func main() {
 	log.Println("shutting down...")
 	cancel()
 	rl.Stop()
-	grpcSrv.GracefulStop()
+	stopGRPC(grpcSrv, shutdownGrace)
+}
+
+// shutdownGrace is how long shutdown waits for calls in progress to finish.
+const shutdownGrace = 5 * time.Second
+
+// stopGRPC stops gracefully, then forcibly after grace. A graceful stop alone
+// never returns while a peer is connected: its Watch stream stays open.
+func stopGRPC(srv interface {
+	GracefulStop()
+	Stop()
+}, grace time.Duration) {
+	done := make(chan struct{})
+	go func() {
+		srv.GracefulStop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(grace):
+		srv.Stop()
+		<-done
+	}
+}
+
+// stringList is a flag that may be repeated.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
+}
+
+// pinAdminKeys stores the keys that may sign the network's policy. Without
+// them the server refuses every "veld policy push".
+func pinAdminKeys(reg *coordserver.Registry, networkID, accountID string, keys []string) error {
+	parsed, err := acl.ParseAdminKeys(keys)
+	if err != nil {
+		return err
+	}
+	encoded := make([]string, 0, len(parsed))
+	for k := range parsed {
+		encoded = append(encoded, base64.StdEncoding.EncodeToString(k[:]))
+	}
+	slices.Sort(encoded)
+	return reg.SetNetworkAdminKeys(networkID, accountID, encoded)
 }

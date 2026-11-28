@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -140,9 +140,11 @@ func (dc *DropCounters) RecentDrops() []DropEvent {
 	}
 
 	result := make([]DropEvent, dc.recentDropsLen)
+	// recentDropsHead is the next write position, so the oldest event sits
+	// recentDropsLen places before it.
+	oldest := (dc.recentDropsHead - dc.recentDropsLen + MaxRecentDrops) % MaxRecentDrops
 	for i := 0; i < dc.recentDropsLen; i++ {
-		idx := (dc.recentDropsHead + i) % MaxRecentDrops
-		result[i] = dc.recentDrops[idx]
+		result[i] = dc.recentDrops[(oldest+i)%MaxRecentDrops]
 	}
 	return result
 }
@@ -172,57 +174,31 @@ func (dc *DropCounters) RecordDrop(peerID [32]byte, proto Proto, port uint16, ru
 // This is safe to call repeatedly for IPC status without double-counting.
 func (dc *DropCounters) CombinedSnapshot(other *DropCounters) *DropCounters {
 	result := NewDropCounters()
-
-	dc.mu.Lock()
-	for peerID, count := range dc.byPeer {
-		result.byPeer[peerID] = count
-	}
-	for ruleIdx, count := range dc.byRule {
-		result.byRule[ruleIdx] = count
-	}
-	for peerID, count := range dc.byOutboundOnly {
-		result.byOutboundOnly[peerID] = count
-	}
-	// Copy recent drops
-	if dc.recentDropsLen > 0 {
-		for i := 0; i < dc.recentDropsLen; i++ {
-			idx := (dc.recentDropsHead + i) % MaxRecentDrops
-			result.recentDrops[result.recentDropsHead] = dc.recentDrops[idx]
-			result.recentDropsHead = (result.recentDropsHead + 1) % MaxRecentDrops
-			result.recentDropsLen++
+	var events []DropEvent
+	// Each source is read through its own locking methods, one at a time: no
+	// lock is held here, so nothing can be taken twice or in the wrong order.
+	for _, src := range []*DropCounters{dc, other} {
+		if src == nil {
+			continue
 		}
-	}
-	dc.mu.Unlock()
-
-	if other != nil {
-		other.mu.Lock()
-		for peerID, count := range other.byPeer {
+		byPeer, byRule, byOutboundOnly := src.Snapshot()
+		for peerID, count := range byPeer {
 			result.byPeer[peerID] += count
 		}
-		for ruleIdx, count := range other.byRule {
+		for ruleIdx, count := range byRule {
 			result.byRule[ruleIdx] += count
 		}
-		for peerID, count := range other.byOutboundOnly {
+		for peerID, count := range byOutboundOnly {
 			result.byOutboundOnly[peerID] += count
 		}
-		// Merge recent drops (up to MaxRecentDrops)
-		otherEvents := other.RecentDrops()
-		for _, e := range otherEvents {
-			result.recentDrops[result.recentDropsHead] = e
-			result.recentDropsHead = (result.recentDropsHead + 1) % MaxRecentDrops
-			if result.recentDropsLen < MaxRecentDrops {
-				result.recentDropsLen++
-			}
-		}
-		// Sort recent drops by time (oldest first)
-		sort.Slice(result.recentDrops[:result.recentDropsLen], func(i, j int) bool {
-			return result.recentDrops[i].Time.Before(result.recentDrops[j].Time)
-		})
-		// After sorting, oldest is at index 0, so reset head to 0
-		result.recentDropsHead = 0
-		other.mu.Unlock()
+		events = append(events, src.RecentDrops()...)
 	}
-
+	slices.SortStableFunc(events, func(a, b DropEvent) int { return a.Time.Compare(b.Time) })
+	if len(events) > MaxRecentDrops {
+		events = events[len(events)-MaxRecentDrops:]
+	}
+	result.recentDropsLen = copy(result.recentDrops[:], events)
+	result.recentDropsHead = result.recentDropsLen % MaxRecentDrops
 	return result
 }
 
@@ -478,6 +454,12 @@ type PolicyInfo struct {
 type dynamicCombinedPolicy struct {
 	localSwap   *PolicySwap
 	networkSwap *PolicySwap
+}
+
+// Enforcing reports whether a local or network policy is loaded. Without one
+// every packet is allowed.
+func (d *dynamicCombinedPolicy) Enforcing() bool {
+	return d.localSwap.Load() != nil || d.networkSwap.Load() != nil
 }
 
 func (d *dynamicCombinedPolicy) Decide(src, dst [32]byte, proto Proto, port uint16) Decision {

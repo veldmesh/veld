@@ -358,7 +358,11 @@ func (s *Server) Register(ctx context.Context, req *coordv1.RegisterRequest) (*c
 	}
 
 	// Fetch current network policy for the Register response.
-	policyEnvelope, _, _ := s.registry.GetNetworkPolicy(req.NetworkId)
+	policyEnvelope, _, err := s.registry.GetNetworkPolicy(req.NetworkId)
+	if err != nil {
+		// Watch sends it too, and fails there until it can be read.
+		log.Printf("register: read network policy for %s: %v", req.NetworkId, err)
+	}
 
 	// Publish JOIN event to all watchers in this network.
 	s.bus.Publish(req.NetworkId, &coordv1.PeerEvent{
@@ -460,17 +464,12 @@ func (s *Server) Watch(req *coordv1.WatchRequest, stream coordv1.Coord_WatchServ
 		defer s.bus.UnsubscribeSignals(req.PeerId, sc)
 	}
 
-	// Send the current network policy as a NETWORK_POLICY event (initial snapshot).
-	if policyEnvelope, _, err := s.registry.GetNetworkPolicy(req.NetworkId); err == nil && len(policyEnvelope) > 0 {
-		ev := &coordv1.PeerEvent{
-			Type: coordv1.EventType_NETWORK_POLICY,
-			NetworkPolicy: &coordv1.NetworkPolicyEvent{
-				Envelope: policyEnvelope,
-			},
-		}
-		if err := stream.Send(ev); err != nil {
-			return err
-		}
+	// Subscribe to policy changes before reading the current policy, so a push
+	// in between is not missed.
+	policyCh := s.bus.SubscribePolicy(req.NetworkId)
+	defer s.bus.UnsubscribePolicy(req.NetworkId, policyCh)
+	if err := s.sendNetworkPolicy(req.NetworkId, stream); err != nil {
+		return err
 	}
 
 	// Send the current peer list as synthetic JOIN events. Any peer that
@@ -510,6 +509,10 @@ func (s *Server) Watch(req *coordv1.WatchRequest, stream coordv1.Coord_WatchServ
 				return nil
 			}
 			if err := stream.Send(ev); err != nil {
+				return err
+			}
+		case <-policyCh:
+			if err := s.sendNetworkPolicy(req.NetworkId, stream); err != nil {
 				return err
 			}
 		case sig, ok := <-sigCh:
@@ -613,6 +616,23 @@ func (s *Server) Leave(ctx context.Context, req *coordv1.LeaveRequest) (*coordv1
 	return &coordv1.LeaveResponse{}, nil
 }
 
+// sendNetworkPolicy sends the network's current policy, if there is one. A
+// read failure ends the stream so that the peer reconnects and asks again.
+func (s *Server) sendNetworkPolicy(networkID string, stream coordv1.Coord_WatchServer) error {
+	envelope, _, err := s.registry.GetNetworkPolicy(networkID)
+	if err != nil {
+		log.Printf("watch: read network policy for %s: %v", networkID, err)
+		return status.Error(codes.Internal, "read network policy")
+	}
+	if len(envelope) == 0 {
+		return nil
+	}
+	return stream.Send(&coordv1.PeerEvent{
+		Type:          coordv1.EventType_NETWORK_POLICY,
+		NetworkPolicy: &coordv1.NetworkPolicyEvent{Envelope: envelope},
+	})
+}
+
 // PushNetworkPolicy uploads a signed network policy envelope for the
 // network the token belongs to. The envelope is stored as an opaque blob.
 // The server verifies the envelope header (magic, format version, length),
@@ -660,7 +680,7 @@ func (s *Server) PushNetworkPolicy(ctx context.Context, req *coordv1.PushNetwork
 	signerPubKey, err := acl.VerifyEnvelopeSignatureAndSigner(req.Envelope, adminKeys)
 	if err != nil {
 		_ = s.audit.Log(ctx, coordcore.AuditEvent{
-			Kind:      coordcore.AuditNetworkPolicyPushed,
+			Kind:      coordcore.AuditNetworkPolicyRejected,
 			AccountID: acc.ID,
 			NetworkID: req.NetworkId,
 			PeerID:    req.PeerId,
@@ -688,13 +708,8 @@ func (s *Server) PushNetworkPolicy(ctx context.Context, req *coordv1.PushNetwork
 		return nil, status.Errorf(codes.Internal, "store network policy: %v", err)
 	}
 
-	// Publish NETWORK_POLICY event to all watchers in this network.
-	s.bus.Publish(req.NetworkId, &coordv1.PeerEvent{
-		Type: coordv1.EventType_NETWORK_POLICY,
-		NetworkPolicy: &coordv1.NetworkPolicyEvent{
-			Envelope: req.Envelope,
-		},
-	})
+	// Each watcher then sends the stored policy to its peer.
+	s.bus.NotifyPolicy(req.NetworkId)
 
 	_ = s.audit.Log(ctx, coordcore.AuditEvent{
 		Kind:      coordcore.AuditNetworkPolicyPushed,

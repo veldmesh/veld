@@ -847,15 +847,12 @@ func runPolicyStatus(cobraCmd *cobra.Command, args []string) error {
 		if result.NetworkPolicy.Age != "" {
 			out.Printf("  Age: %s\n", result.NetworkPolicy.Age)
 		}
-		if result.NetworkPolicy.CoordinatorVersion > 0 {
-			syncStatus := "synced"
-			if result.NetworkPolicy.CoordinatorVersion != result.NetworkPolicy.Version {
-				syncStatus = "STALE (coordinator has newer version)"
-			}
-			out.Printf("  Coordinator Version: %d (%s)\n", result.NetworkPolicy.CoordinatorVersion, syncStatus)
-		}
 	} else {
 		out.Printf("  (none)\n")
+	}
+	if line := coordinatorPolicyLine(result.NetworkPolicy.Version, result.NetworkPolicy.CoordinatorVersion,
+		result.NetworkPolicy.CoordinatorRefused); line != "" {
+		out.Printf("  %s\n", line)
 	}
 
 	// Print drop counters
@@ -1012,14 +1009,30 @@ func runPolicySign(cobraCmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// coordinatorPolicyLine compares what the coordinator last sent with what this
+// node enforces. It is empty when the coordinator has sent no policy.
+func coordinatorPolicyLine(enforced, coordinator int, refused bool) string {
+	switch {
+	case refused:
+		return "Coordinator: its last policy was REFUSED (see the daemon log)"
+	case coordinator == 0:
+		return ""
+	case coordinator == enforced:
+		return fmt.Sprintf("Coordinator Version: %d (synced)", coordinator)
+	default:
+		return fmt.Sprintf("Coordinator Version: %d (differs from the enforced version %d)", coordinator, enforced)
+	}
+}
+
 // --- POLICY PUSH command ---
 
 var policyPushCmd = &cobra.Command{
 	Use:   "push <policy.signed>",
 	Short: "Push a signed network policy to the coordinator",
 	Long: `Push a signed network policy envelope to the coordinator.
-The coordinator verifies the envelope header, checks the size cap (256 KiB)
-and version monotonicity, stores it, and distributes it to all peers in
+The coordinator checks that one of the network's admin keys signed it (see
+"veld-coord -admin-key"), the size cap (256 KiB) and that the version is
+higher than the stored one, stores it, and distributes it to all peers in
 the network via the Watch stream. Requires the daemon to be running and
 connected to a coordinator.`,
 	Args: cobra.ExactArgs(1),

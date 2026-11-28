@@ -509,8 +509,8 @@ func TestFlowTable_Stats(t *testing.T) {
 func TestFlowTable_GetTimeout(t *testing.T) {
 	ft := NewFlowTable(DefaultFlowTableConfig())
 
-	if ft.GetTimeout(ProtoTCP) != 5*time.Minute {
-		t.Errorf("TCP timeout: got %v, want 5m", ft.GetTimeout(ProtoTCP))
+	if ft.GetTimeout(ProtoTCP) != 24*time.Hour {
+		t.Errorf("TCP timeout: got %v, want 24h", ft.GetTimeout(ProtoTCP))
 	}
 	if ft.GetTimeout(ProtoUDP) != 60*time.Second {
 		t.Errorf("UDP timeout: got %v, want 60s", ft.GetTimeout(ProtoUDP))
@@ -790,5 +790,28 @@ func TestFlowTable_ShardDistribution(t *testing.T) {
 	}
 	if maxPerShard > numFlows/2 {
 		t.Errorf("one shard has too many flows (%d out of %d), hash not distributing well", maxPerShard, numFlows)
+	}
+}
+
+func TestFlowTable_IdleTCPSurvivesUnlessClosing(t *testing.T) {
+	ft := NewFlowTable(DefaultFlowTableConfig())
+	f := Flow{Proto: ProtoTCP, SrcPort: 40000, DstPort: 22}
+	var peer [32]byte
+	age := func() {
+		key, _ := NormalizeFlowKey(f)
+		s := ft.shards[ft.hashFlowKey(key)&uint64(ft.shardMask)]
+		s.mu.Lock()
+		s.flows[key].LastSeen = time.Now().Add(-time.Hour)
+		s.mu.Unlock()
+	}
+	ft.Open(f, peer, 22)
+	age()
+	if _, ok := ft.Get(f); !ok {
+		t.Fatal("an open TCP connection idle for an hour was forgotten")
+	}
+	ft.UpdateState(f, FlowStateClosing)
+	age()
+	if _, ok := ft.Get(f); ok {
+		t.Fatal("a closing TCP connection idle for an hour is still tracked")
 	}
 }
