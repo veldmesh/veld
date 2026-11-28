@@ -534,6 +534,7 @@ func NewFromConfig(cfg *intconfig.Config) (*Daemon, error) {
 			if proxy != nil {
 				_ = proxy.Close()
 			}
+			d.natMgr.PeerRemoved(id)
 			d.hsMgr.OnPeerRemoved(id)
 		}
 
