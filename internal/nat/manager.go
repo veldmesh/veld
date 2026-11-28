@@ -100,11 +100,30 @@ type Manager struct {
 	// used is the digest of the last envelope a session took from each peer.
 	// A peer repeats its signal for signalResendWindow, usually past the end
 	// of our session; a repeat held as pending would be taken by the next
-	// session, which may be talking to a restarted peer. Guarded by mu.
+	// session, which may be talking to a restarted peer. It is deliberately
+	// kept by Start and PeerRemoved, because late repeats arrive after both.
+	// A new run's signal has its own nonce, so it never matches. At most
+	// usedMax entries. Guarded by mu.
 	used map[[32]byte][sha256.Size]byte
 	// resend stops the retransmission of our latest signal to each peer.
 	// Guarded by mu.
 	resend map[[32]byte]context.CancelFunc
+}
+
+// usedMax bounds Manager.used, which otherwise keeps an entry for every peer
+// ever negotiated with.
+const usedMax = 4096
+
+// rememberUsed records the signal taken from a peer, dropping another peer's
+// entry when full. The caller holds m.mu.
+func (m *Manager) rememberUsed(peerID [32]byte, digest [sha256.Size]byte) {
+	if _, ok := m.used[peerID]; !ok && len(m.used) >= usedMax {
+		for other := range m.used {
+			delete(m.used, other)
+			break
+		}
+	}
+	m.used[peerID] = digest
 }
 
 // peerSignal is an authenticated signal payload and the digest of the
@@ -459,7 +478,7 @@ func (m *Manager) negotiate(sessCtx, parentCtx context.Context, sess *natSession
 		return
 	case sig := <-sess.signalIn:
 		m.mu.Lock()
-		m.used[sess.peerID] = sig.digest
+		m.rememberUsed(sess.peerID, sig.digest)
 		m.mu.Unlock()
 		if err := json.Unmarshal(sig.plain, &peerMsg); err != nil {
 			return

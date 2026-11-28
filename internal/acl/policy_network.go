@@ -27,7 +27,7 @@ func normalizeNetworkID(id string) (string, error) {
 }
 
 // errPolicyHasNoNetwork is returned for a signed policy without network_id.
-var errPolicyHasNoNetwork = errors.New(`a network policy needs network_id = "<32 hex characters>", the network it is for`)
+var errPolicyHasNoNetwork = errors.New(`a signed network policy needs network_id = "<32 hex characters>", the network it is for`)
 
 // CheckNetwork reports whether the policy is for the given network.
 func (p *Policy) CheckNetwork(networkID string) error {

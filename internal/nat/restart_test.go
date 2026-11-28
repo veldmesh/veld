@@ -24,6 +24,7 @@ type natNode struct {
 	found chan netip.AddrPort
 	port  uint16
 	dead  atomic.Bool
+	sent  atomic.Pointer[[]byte] // the last signal n sent
 }
 
 func newNATNode(t *testing.T, id *crypto.Identity) *natNode {
@@ -43,6 +44,7 @@ func (n *natNode) negotiate(t *testing.T, other *natNode) {
 	n.tbl.Upsert(entry)
 	from := hex.EncodeToString(n.id.Ed25519Public)
 	n.mgr.Start(context.Background(), entry, func(p []byte) error {
+		n.sent.Store(&p)
 		if !n.dead.Load() && !other.dead.Load() {
 			other.mgr.DeliverSignal(from, p)
 		}
@@ -91,6 +93,39 @@ func TestNATManager_PeerRestart(t *testing.T) {
 				a.mgr.PeerRemoved([32]byte(idB.Ed25519Public))
 			}
 			a.negotiate(t, b2)
+			b2.negotiate(t, a)
+			a.mustFind(t, "after restart, A", b2.port)
+			b2.mustFind(t, "after restart, B", a.port)
+		})
+	}
+}
+
+// A repeat of the previous run's signal can still arrive once the next
+// negotiation has begun. It must not be taken for the new run's signal.
+func TestNATManager_LateRepeatIgnored(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		left bool // the coordinator announced that B left
+	}{{"B left and returned", true}, {"B registered again", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			idB := makeIdentity(t)
+			a, b := newNATNode(t, makeIdentity(t)), newNATNode(t, idB)
+			a.negotiate(t, b)
+			b.negotiate(t, a)
+			a.mustFind(t, "first run, A", b.port)
+			b.mustFind(t, "first run, B", a.port)
+			old := *b.sent.Load()
+			b.dead.Store(true)
+
+			fromB := hex.EncodeToString(idB.Ed25519Public)
+			if tc.left {
+				a.mgr.PeerRemoved([32]byte(idB.Ed25519Public))
+				a.mgr.DeliverSignal(fromB, old) // before the new negotiation
+			}
+			b2 := newNATNode(t, idB)
+			a.negotiate(t, b2)
+			a.mgr.DeliverSignal(fromB, old) // during it
 			b2.negotiate(t, a)
 			a.mustFind(t, "after restart, A", b2.port)
 			b2.mustFind(t, "after restart, B", a.port)
