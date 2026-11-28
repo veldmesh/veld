@@ -47,7 +47,9 @@ Port specifications support:
 
 A rule allows `from` to **start** a connection to `to` on the specified `ports`. Rules are one-way — a rule from `alice` to `bob` does not allow `bob` to start connections to `alice`.
 
-Replies to an allowed connection always pass (bidirectional flow once established).
+Replies to an allowed connection pass (bidirectional flow once established). Each packet is still checked against the current policy, so removing the rule closes open connections in both directions.
+
+An idle TCP connection stays tracked for 24 hours, UDP for 60 seconds and ICMP for 30 seconds. Connections are not remembered across a daemon restart: with a policy loaded, the side that is allowed to connect has to connect again.
 
 ### Outbound-Only Peers
 
@@ -76,20 +78,38 @@ In static mode, the network policy is read from a local file (`network_file` in 
 
 ### Coordinator Mode (Distributed via Coordinator)
 
-In coordinator mode, the signed network policy is **pushed to the coordinator** (`veld policy push`) which stores it as an opaque blob and distributes it to all peers via the `Watch` stream (initial snapshot + update events). The coordinator:
+In coordinator mode, you push the signed network policy to the coordinator (`veld policy push`). It stores the policy and sends it to every peer in the network over the `Watch` stream: the current one when a peer connects, and each new one as it is pushed.
 
-- **Never parses the policy payload** — only validates the envelope header (magic, format version, length)
-- **Enforces size cap** — 256 KiB maximum
-- **Enforces version monotonicity** — new version must be strictly greater than stored version
-- **Authorizes pushes** — requires account token + call signature by a registered peer's key
-- **Survives restarts** — stored in bbolt per network
+#### Setup
 
-Peers receive the current policy blob on `Register` and `Watch` and verify it exactly like a static network file:
-- Signature validity (Ed25519 over canonical payload)
-- Signer authorization (signer's public key in pinned `admin_keys`)
-- Version monotonicity (refuse unsigned/unpinned/lower versions)
+1. Create an admin key pair: `veld policy keygen --out admin.key`. It prints the public key.
+2. Start the coordinator with that public key. Without one it refuses every push. Repeat the flag for several keys:
 
-The coordinator **cannot widen or roll back** the policy — peers enforce the same verification locally.
+   ```bash
+   veld-coord -network-id <network id> -admin-key ed25519:AAAA... [other flags]
+   ```
+
+   The keys are saved in the coordinator database. Passing `-admin-key` replaces the saved set; leaving it out keeps it.
+3. Add the same public key to `admin_keys` in each daemon's `[daemon.policy]` section (see below). A device without it ignores network policy.
+4. Sign and push from a device in the network:
+
+   ```bash
+   veld policy sign policy.toml --key admin.key --out policy.signed
+   veld policy push policy.signed
+   ```
+
+#### What the coordinator checks
+
+- The envelope header and a 256 KiB size cap
+- That one of the network's admin keys signed it
+- That the version is higher than the stored one
+- That the request carries the account token and a signature by a registered peer's key
+
+It does not parse the policy rules, and keeps the policy across restarts.
+
+#### What each device checks
+
+Devices do not rely on the coordinator's checks. A policy received from it is applied only if one of the device's own `admin_keys` signed it and its version is higher than the newest the device has stored. So the coordinator cannot write a policy of its own, or take a device back to a version older than one it has stored. A device that has not received any policy yet has none to enforce. To have rules in force from its first start, also give it a signed policy file with `network_file`, or a local policy.
 
 ## Daemon Configuration
 
@@ -101,7 +121,7 @@ socket_path = "/run/veld/daemon.sock"
 
 [daemon.policy]
 local_file   = "/etc/veld/policy.toml"      # Optional; defaults to policy.toml next to identity file
-network_file = "/etc/veld/policy.signed"    # Optional; signed network policy file (static mode)
+network_file = "/etc/veld/policy.signed"    # Optional; signed network policy file
 admin_keys   = ["ed25519:AAAA...", "ed25519:BBBB..."]  # Pinned admin public keys for verification
 ```
 
@@ -212,7 +232,7 @@ Signed policy written to policy.signed (version 1)
 
 ### `veld policy push <policy.signed>`
 
-Push a signed network policy envelope to the coordinator. The coordinator verifies the envelope header, checks the size cap (256 KiB) and version monotonicity, stores it, and distributes it to all peers in the network via the Watch stream. Requires the daemon to be running and connected to a coordinator.
+Push a signed network policy envelope to the coordinator. The coordinator checks the admin signature, the size cap (256 KiB) and that the version is higher (see [Coordinator Mode](#coordinator-mode-distributed-via-coordinator) for setup), stores it, and distributes it to all peers in the network via the Watch stream. Requires the daemon to be running and connected to a coordinator.
 
 ```bash
 $ veld policy push policy.signed
@@ -230,7 +250,7 @@ network policy reloaded
 
 ### `veld policy status`
 
-Show the active local policy path and hash, network policy version/signer/age, drop counters per peer and rule, and the last N drops (peer, proto, port, time; no payload). When using coordinator mode, also shows if the coordinator's version differs from the locally enforced version (stale peer visible).
+Show the active local policy path and hash, network policy version/signer/age, drop counters per peer and rule, and the last N drops (peer, proto, port, time; no payload). When using coordinator mode, it also shows whether the last policy the coordinator sent matches the enforced one (`synced`), differs from it, or was refused.
 
 ```bash
 $ veld policy status

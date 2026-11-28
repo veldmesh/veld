@@ -46,6 +46,7 @@ type Bus struct {
 	mu          sync.RWMutex
 	subscribers map[string][]chan *coordv1.PeerEvent // key: networkID
 	signals     map[string][]chan signalMsg          // key: peerID (recipient)
+	policies    map[string][]chan struct{}           // key: networkID
 	pending     map[string][]pendingSignal           // key: peerID (recipient, not subscribed yet)
 	now         func() time.Time
 }
@@ -55,6 +56,7 @@ func NewBus() *Bus {
 	return &Bus{
 		subscribers: make(map[string][]chan *coordv1.PeerEvent),
 		signals:     make(map[string][]chan signalMsg),
+		policies:    make(map[string][]chan struct{}),
 		pending:     make(map[string][]pendingSignal),
 		now:         time.Now,
 	}
@@ -94,6 +96,45 @@ func (b *Bus) Publish(networkID string, ev *coordv1.PeerEvent) {
 		select {
 		case ch <- ev:
 		default:
+		}
+	}
+}
+
+// SubscribePolicy returns a channel that is signalled when networkID's policy
+// changes. It holds one pending notice, so unlike a peer event a change cannot
+// be dropped: the reader then fetches whatever is current.
+func (b *Bus) SubscribePolicy(networkID string) chan struct{} {
+	ch := make(chan struct{}, 1)
+	b.mu.Lock()
+	b.policies[networkID] = append(b.policies[networkID], ch)
+	b.mu.Unlock()
+	return ch
+}
+
+// UnsubscribePolicy removes a policy channel.
+func (b *Bus) UnsubscribePolicy(networkID string, ch chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	subs := b.policies[networkID]
+	for i, s := range subs {
+		if s == ch {
+			b.policies[networkID] = append(subs[:i], subs[i+1:]...)
+			break
+		}
+	}
+	if len(b.policies[networkID]) == 0 {
+		delete(b.policies, networkID)
+	}
+}
+
+// NotifyPolicy tells networkID's watchers that its policy changed.
+func (b *Bus) NotifyPolicy(networkID string) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for _, ch := range b.policies[networkID] {
+		select {
+		case ch <- struct{}{}:
+		default: // a notice is already pending
 		}
 	}
 }

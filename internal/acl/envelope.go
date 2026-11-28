@@ -18,7 +18,7 @@ func ParsePolicyVersionFromPayload(payload []byte) (int, error) {
 
 // ParsePolicyVersionFromString extracts the version from a canonical TOML policy string.
 // The version is the first field in the canonical TOML format: "version = <int>".
-// Only accepts the canonical first line format: "version = <1-9 digits>\n".
+// Only accepts the canonical first line format: "version = <positive 32-bit integer>\n".
 // Returns the version and an error if the format is invalid.
 func ParsePolicyVersionFromString(tomlStr string) (int, error) {
 	const prefix = "version = "
@@ -41,11 +41,11 @@ func ParsePolicyVersionFromString(tomlStr string) (int, error) {
 	if tomlStr[idx] < '0' || tomlStr[idx] > '9' {
 		return 0, errors.New("version value missing digits")
 	}
-	// Parse integer with range check (max 9 digits to prevent overflow)
+	// Parse integer with range check (at most 10 digits, checked for int32 overflow)
 	var v int
 	digits := 0
 	for idx < len(tomlStr) && tomlStr[idx] >= '0' && tomlStr[idx] <= '9' {
-		if digits >= 9 {
+		if digits >= 10 {
 			return 0, errors.New("version value too large")
 		}
 		d := int(tomlStr[idx] - '0')

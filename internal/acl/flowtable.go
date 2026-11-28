@@ -37,7 +37,7 @@ const (
 // FlowTableConfig holds configuration for the flow table.
 type FlowTableConfig struct {
 	MaxFlows        int           // maximum number of flows (default 16384)
-	TCPIdleTimeout  time.Duration // TCP idle timeout (default 5 min)
+	TCPIdleTimeout  time.Duration // open TCP connection idle timeout (default 24 h)
 	UDPIdleTimeout  time.Duration // UDP idle timeout (default 60 s)
 	ICMPIdleTimeout time.Duration // ICMP idle timeout (default 30 s)
 }
@@ -46,7 +46,7 @@ type FlowTableConfig struct {
 func DefaultFlowTableConfig() FlowTableConfig {
 	return FlowTableConfig{
 		MaxFlows:        16384,
-		TCPIdleTimeout:  5 * time.Minute,
+		TCPIdleTimeout:  24 * time.Hour,
 		UDPIdleTimeout:  60 * time.Second,
 		ICMPIdleTimeout: 30 * time.Second,
 	}
@@ -91,7 +91,7 @@ func NewFlowTable(config FlowTableConfig) *FlowTable {
 		config.MaxFlows = 16384
 	}
 	if config.TCPIdleTimeout <= 0 {
-		config.TCPIdleTimeout = 5 * time.Minute
+		config.TCPIdleTimeout = 24 * time.Hour
 	}
 	if config.UDPIdleTimeout <= 0 {
 		config.UDPIdleTimeout = 60 * time.Second
@@ -192,8 +192,14 @@ func (ft *FlowTable) hashFlowKey(key FlowKey) uint64 {
 // Caller must hold the shard lock.
 func (ft *FlowTable) isEntryExpired(entry *FlowEntry, now time.Time) bool {
 	timeout := ft.GetTimeout(entry.Proto)
+	if entry.State == FlowStateClosing && timeout > closingTimeout {
+		timeout = closingTimeout
+	}
 	return now.Sub(entry.LastSeen) > timeout
 }
+
+// closingTimeout is how long a connection being closed may stay idle.
+const closingTimeout = 5 * time.Minute
 
 // unlinkEntry removes an entry from the eviction list.
 // Caller must hold ft.evictMu.
@@ -373,6 +379,52 @@ func (ft *FlowTable) evictOneLocked(callerShardIdx int) {
 	// After maxAttempts, give up and allow temporary overshoot of at most one entry per concurrent inserter
 }
 
+// Get returns a copy of the live entry for f's connection, in either direction,
+// and marks it used. The copy is safe to read while other packets update the
+// table.
+func (ft *FlowTable) Get(f Flow) (FlowEntry, bool) {
+	key, _ := NormalizeFlowKey(f)
+	shard := ft.shards[ft.hashFlowKey(key)&uint64(ft.shardMask)]
+
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
+	entry, ok := shard.flows[key]
+	now := time.Now()
+	if !ok || ft.isEntryExpired(entry, now) {
+		return FlowEntry{}, false
+	}
+	entry.LastSeen = now
+	ft.evictMu.Lock()
+	ft.moveToFrontLocked(entry)
+	ft.evictMu.Unlock()
+	c := *entry
+	c.next, c.prev = nil, nil
+	return c, true
+}
+
+// Open records an established connection started by initiator to servicePort,
+// replacing whatever was tracked for the same addresses and ports.
+func (ft *FlowTable) Open(f Flow, initiator [32]byte, servicePort uint16) {
+	key, _ := NormalizeFlowKey(f)
+	shard := ft.shards[ft.hashFlowKey(key)&uint64(ft.shardMask)]
+
+	shard.mu.Lock()
+	if entry, ok := shard.flows[key]; ok {
+		entry.State = FlowStateEstablished
+		entry.InitiatorPeerID = initiator
+		entry.InitiatorServicePort = servicePort
+		entry.LastSeen = time.Now()
+		ft.evictMu.Lock()
+		ft.moveToFrontLocked(entry)
+		ft.evictMu.Unlock()
+		shard.mu.Unlock()
+		return
+	}
+	shard.mu.Unlock()
+	ft.Lookup(f, true, FlowStateEstablished, &initiator, servicePort)
+}
+
 // UpdateState updates the state of a flow entry.
 func (ft *FlowTable) UpdateState(f Flow, state FlowState) bool {
 	key, _ := NormalizeFlowKey(f)
@@ -449,8 +501,7 @@ func (ft *FlowTable) ExpireOldFlows() int {
 	for _, shard := range ft.shards {
 		shard.mu.Lock()
 		for key, entry := range shard.flows {
-			timeout := ft.GetTimeout(entry.Proto)
-			expired := now.Sub(entry.LastSeen) > timeout
+			expired := ft.isEntryExpired(entry, now)
 			closed := entry.State == FlowStateClosed
 			if expired || closed {
 				delete(shard.flows, key)
@@ -482,8 +533,7 @@ func (ft *FlowTable) Stats() FlowTableStats {
 			if entry.State == FlowStateEstablished {
 				stats.EstablishedFlows++
 			}
-			timeout := ft.GetTimeout(entry.Proto)
-			if now.Sub(entry.LastSeen) > timeout {
+			if ft.isEntryExpired(entry, now) {
 				stats.ExpiredFlows++
 			}
 		}

@@ -363,6 +363,13 @@ func (c *Client) handleEvent(ev *coordv1.PeerEvent, myID string) {
 		}
 		return
 	}
+	// A policy event names no peer, so it must be handled before the check below.
+	if ev.Type == coordv1.EventType_NETWORK_POLICY {
+		if ev.NetworkPolicy != nil && c.OnNetworkPolicy != nil {
+			c.OnNetworkPolicy(ev.NetworkPolicy.Envelope)
+		}
+		return
+	}
 	if ev.Peer == nil || ev.Peer.Id == myID {
 		return
 	}
@@ -419,11 +426,6 @@ func (c *Client) handleEvent(ev *coordv1.PeerEvent, myID string) {
 		}
 		if c.OnRouteUpdate != nil {
 			c.OnRouteUpdate(id, routes)
-		}
-
-	case coordv1.EventType_NETWORK_POLICY:
-		if ev.NetworkPolicy != nil && c.OnNetworkPolicy != nil {
-			c.OnNetworkPolicy(ev.NetworkPolicy.Envelope)
 		}
 	}
 }

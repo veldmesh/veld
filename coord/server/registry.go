@@ -295,7 +295,7 @@ func (r *Registry) GetNetworkPolicy(networkID string) ([]byte, int, error) {
 func (r *Registry) SetNetworkPolicy(networkID string, envelope []byte, version int) (int, error) {
 	// Check size cap
 	if len(envelope) > maxNetworkPolicySize {
-		return 0, fmt.Errorf("policy envelope exceeds max size of %d bytes", maxNetworkPolicySize)
+		return 0, fmt.Errorf("%w of %d bytes", ErrPolicySizeExceeded, maxNetworkPolicySize)
 	}
 
 	var newVersion int

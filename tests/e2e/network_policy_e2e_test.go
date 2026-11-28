@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -360,8 +361,11 @@ func TestNetworkPolicy_MaliciousCoord_RefusedByPeers(t *testing.T) {
 		t.Error("expected stored=false for lower version")
 	}
 
-	// Test: same version (v2) should be refused
-	envelopeV2b := signPolicyEnvelope(t, 2, adminPriv)
+	// Test: different content under the same version (v2) should be refused
+	envelopeV2b, err := acl.SignPolicy("version = 2\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", adminPriv)
+	if err != nil {
+		t.Fatalf("SignPolicy: %v", err)
+	}
 	stored, err = loader.StoreEnvelope(envelopeV2b)
 	if err == nil {
 		t.Fatal("expected error for same version")

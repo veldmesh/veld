@@ -3,6 +3,7 @@
 package acl
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -619,6 +620,10 @@ type NetworkPolicyLoader struct {
 	loggedEmptyKeys bool             // whether we've logged the "no admin keys" message
 	lastModTime     time.Time        // for debouncing file events
 	refusedVersions map[int]struct{} // versions we've logged a refusal for
+	// applyMu makes "compare versions, persist, swap" one step. The file
+	// watcher, SIGHUP, IPC reload and the coordinator all apply policies, and
+	// without it an older one could be swapped in last.
+	applyMu sync.Mutex
 }
 
 // NewNetworkPolicyLoader creates a new network policy loader for static mode.
@@ -642,6 +647,9 @@ func NewNetworkPolicyLoader(policyPath, identityPath string, adminKeys map[[32]b
 // If the file does not exist or is invalid, logs the error and keeps the current policy.
 // If adminKeys is empty, network policies are ignored (logged once).
 func (l *NetworkPolicyLoader) Load() error {
+	l.applyMu.Lock()
+	defer l.applyMu.Unlock()
+
 	if len(l.adminKeys) == 0 {
 		// No admin keys pinned = network policies ignored (log once)
 		if !l.loggedEmptyKeys {
@@ -694,6 +702,9 @@ func (l *NetworkPolicyLoader) Load() error {
 // LoadStoredPolicy loads the network policy from the store (not the file).
 // This is called at daemon startup to enforce the stored policy before the tunnel comes up.
 func (l *NetworkPolicyLoader) LoadStoredPolicy() error {
+	l.applyMu.Lock()
+	defer l.applyMu.Unlock()
+
 	if len(l.adminKeys) == 0 {
 		// No admin keys pinned = network policies ignored (log once)
 		if !l.loggedEmptyKeys {
@@ -858,9 +869,13 @@ type NetworkPolicyStatus struct {
 // StoreEnvelope stores a network policy envelope received from the coordinator.
 // It verifies the envelope against admin keys, checks that the version is higher
 // than the currently enforced version (from any source), and if so, persists it
-// and updates the policy swap. Returns true if the envelope was stored (version was higher),
-// false if rejected (version not higher or invalid).
+// and updates the policy swap. Returns (true, nil) if it was applied and
+// (false, nil) if it is exactly the policy already enforced, which the
+// coordinator sends again on every reconnect. An error means it was refused.
 func (l *NetworkPolicyLoader) StoreEnvelope(envelope []byte) (bool, error) {
+	l.applyMu.Lock()
+	defer l.applyMu.Unlock()
+
 	if len(l.adminKeys) == 0 {
 		return false, errors.New("no admin keys pinned")
 	}
@@ -873,10 +888,16 @@ func (l *NetworkPolicyLoader) StoreEnvelope(envelope []byte) (bool, error) {
 
 	l.mu.RLock()
 	currentVersion := 0
+	same := false
 	if l.current != nil {
 		currentVersion = l.current.Envelope.Version
+		same = bytes.Equal(l.current.Envelope.RawEnvelope, envelope)
 	}
 	l.mu.RUnlock()
+
+	if same {
+		return false, nil
+	}
 
 	if env.Version <= currentVersion {
 		// Log once per version refused

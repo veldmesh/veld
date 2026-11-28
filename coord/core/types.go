@@ -66,12 +66,13 @@ type Peer struct {
 type AuditEventKind string
 
 const (
-	AuditPeerRegistered       AuditEventKind = "peer.registered"
-	AuditPeerLeft             AuditEventKind = "peer.left"
-	AuditNetworkCreated       AuditEventKind = "network.created"
-	AuditSubnetRouteAdded     AuditEventKind = "subnet.route.added"
-	AuditRegistrationRejected AuditEventKind = "registration.rejected"
-	AuditNetworkPolicyPushed  AuditEventKind = "network_policy.pushed"
+	AuditPeerRegistered        AuditEventKind = "peer.registered"
+	AuditPeerLeft              AuditEventKind = "peer.left"
+	AuditNetworkCreated        AuditEventKind = "network.created"
+	AuditSubnetRouteAdded      AuditEventKind = "subnet.route.added"
+	AuditRegistrationRejected  AuditEventKind = "registration.rejected"
+	AuditNetworkPolicyPushed   AuditEventKind = "network_policy.pushed"
+	AuditNetworkPolicyRejected AuditEventKind = "network_policy.rejected"
 )
 
 // AuditEvent is a single audit record.

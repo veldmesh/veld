@@ -51,9 +51,10 @@ Also check these:
 - **Access control lists.** Local policy files restrict which peers can connect,
   on which protocols and ports, including outbound-only peers. A network policy
   signed with an admin key can be added; where both apply, both must allow the
-  connection. Without a policy, traffic is not restricted. You distribute the signed file to each node yourself: the coord
-  server does not distribute it in this version. New `veld policy` commands
-  include `check`, `test`, `status`, `keygen`, `sign` and `reload`. See
+  connection. Without a policy, traffic is not restricted. You can copy the
+  signed file to each node yourself, or start `veld-coord` with `-admin-key` and
+  send it to connected nodes with `veld policy push`. New `veld policy` commands
+  include `check`, `test`, `status`, `keygen`, `sign`, `push` and `reload`. See
   [docs/ACL.md](docs/ACL.md).
 - **Userspace mode**, which runs without a kernel TUN device. It has limits,
   including no subnet routes and no LAN discovery. See
@@ -99,6 +100,8 @@ Also check these:
 - The coord server hands out never-used VPN addresses before freed ones,
   including after upgrading an existing database.
 - Nodes register under their own name instead of `host`.
+- `veld-coord` now shuts down while nodes are connected, instead of waiting for
+  them to disconnect.
 
 ## v0.2.1
 

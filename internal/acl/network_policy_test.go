@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -1390,13 +1391,23 @@ func TestNetworkPolicyLoader_StoreEnvelope_VersionNotHigher(t *testing.T) {
 		t.Error("expected stored=false")
 	}
 
-	// Try to store version 2 again (should fail - not higher)
+	// The enforced policy again, as on every reconnect: nothing to do.
 	stored, err = loader.StoreEnvelope(signPolicyEnvelope(t, 2, privKey))
-	if err == nil {
-		t.Fatal("expected error for version not higher")
+	if err != nil || stored {
+		t.Fatalf("identical policy: stored=%v err=%v, want false and no error", stored, err)
 	}
-	if stored {
-		t.Error("expected stored=false")
+
+	// Different content under the same version must be refused.
+	other, err := SignPolicy("version = 2\ndefault = \"allow\"\n[peers]\nx = \"ed25519:"+strings.Repeat("ab", 32)+"\"\n", privKey)
+	if err != nil {
+		t.Fatalf("SignPolicy: %v", err)
+	}
+	stored, err = loader.StoreEnvelope(other)
+	if err == nil || stored {
+		t.Fatalf("different policy with the same version: stored=%v err=%v, want refusal", stored, err)
+	}
+	if got := loader.Current().Envelope.RawEnvelope; !bytes.Equal(got, signPolicyEnvelope(t, 2, privKey)) {
+		t.Error("refused policy replaced the enforced one")
 	}
 
 	// Store version 3 (should succeed)
