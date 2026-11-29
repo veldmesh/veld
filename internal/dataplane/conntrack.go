@@ -13,15 +13,22 @@ func enforcing(pd acl.PolicyDecider) bool {
 	return !ok || e.Enforcing()
 }
 
+// permit is what a packet was judged as: a connection from initiator to
+// responder on a service port.
+type permit struct {
+	initiator, responder [32]byte
+	port                 uint16
+}
+
 // filter decides whether a packet travelling from one node to the other may
-// pass, and keeps the flow table up to date. It returns the decision and the
-// destination port it was made for, for drop reporting.
+// pass, and keeps the flow table up to date. It returns the decision and what
+// it was made for.
 //
 // A policy rule allows one side to start a connection. So a packet of a tracked
 // connection, in either direction, is checked as that connection: from its
 // initiator to the responder on the service port. The check runs per packet,
 // so a policy change applies to open connections at once.
-func (d *Dispatcher) filter(pd acl.PolicyDecider, flow acl.Flow, kind acl.Kind, from, to [32]byte) (bool, acl.Decision, uint16) {
+func (d *Dispatcher) filter(pd acl.PolicyDecider, flow acl.Flow, kind acl.Kind, from, to [32]byte) (bool, acl.Decision, permit) {
 	tracked, ok := d.flowTable.Get(flow)
 	ok = ok && (tracked.State == acl.FlowStateEstablished || tracked.State == acl.FlowStateClosing) &&
 		(tracked.InitiatorPeerID == from || tracked.InitiatorPeerID == to)
@@ -41,11 +48,11 @@ func (d *Dispatcher) filter(pd acl.PolicyDecider, flow acl.Flow, kind acl.Kind, 
 				// until the connection is fully closed.
 				d.flowTable.UpdateState(flow, acl.FlowStateClosing)
 			}
-			return true, dec, tracked.InitiatorServicePort
+			return true, dec, permit{initiator, responder, tracked.InitiatorServicePort}
 		}
 		if kind != acl.KindStart {
 			d.flowTable.UpdateState(flow, acl.FlowStateClosing)
-			return false, dec, tracked.InitiatorServicePort
+			return false, dec, permit{initiator, responder, tracked.InitiatorServicePort}
 		}
 		// A datagram the old flow no longer permits may be allowed as a new
 		// one started by this sender.
@@ -53,19 +60,20 @@ func (d *Dispatcher) filter(pd acl.PolicyDecider, flow acl.Flow, kind acl.Kind, 
 
 	// Only a connection start is accepted from the peer without a tracked
 	// flow. Our own packets are checked on their own addresses and ports.
+	own := permit{from, to, flow.DstPort}
 	inbound := to == d.selfPeerID
 	if kind != acl.KindStart && inbound {
 		if !enforcing(pd) {
-			return true, acl.Decision{Action: acl.ActionAllow, RuleIndex: -1}, flow.DstPort
+			return true, acl.Decision{Action: acl.ActionAllow, RuleIndex: -1}, own
 		}
-		return false, acl.Decision{Action: acl.ActionDeny, RuleIndex: -1}, flow.DstPort
+		return false, acl.Decision{Action: acl.ActionDeny, RuleIndex: -1}, own
 	}
 	dec := pd.Decide(from, to, flow.Proto, flow.DstPort)
 	if dec.Action == acl.ActionDeny {
-		return false, dec, flow.DstPort
+		return false, dec, own
 	}
 	if kind == acl.KindStart {
 		d.flowTable.Open(flow, from, flow.DstPort)
 	}
-	return true, dec, flow.DstPort
+	return true, dec, own
 }
