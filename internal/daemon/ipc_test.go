@@ -346,6 +346,7 @@ func TestIPCServer_PolicyStatus(t *testing.T) {
 	policyPath := filepath.Join(tmpDir, "policy.toml")
 	validPolicy := `
 version = 2
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -786,6 +787,7 @@ func TestIPCServer_PolicyPush(t *testing.T) {
 
 	envelope, err := acl.SignPolicy(`
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -920,6 +922,7 @@ func TestIPCServer_PolicyPush_PusherError(t *testing.T) {
 	adminPriv, _, _ := acl.GenerateAdminKey()
 	envelope, _ := acl.SignPolicy(`
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -970,6 +973,7 @@ func TestIPCServer_PolicyPush_NoPusher(t *testing.T) {
 	adminPriv, _, _ := acl.GenerateAdminKey()
 	envelope, _ := acl.SignPolicy(`
 version = 1
+network_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
 default = "deny"
 [peers]
 alice = "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

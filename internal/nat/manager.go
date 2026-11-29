@@ -29,6 +29,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
@@ -96,6 +97,40 @@ type Manager struct {
 	// and pre-filtered by holdableSignal, so abusive input cannot grow it
 	// without limit.
 	pending map[[32]byte][]byte
+	// used is the digest of the last envelope a session took from each peer.
+	// A peer repeats its signal for signalResendWindow, usually past the end
+	// of our session; a repeat held as pending would be taken by the next
+	// session, which may be talking to a restarted peer. It is deliberately
+	// kept by Start and PeerRemoved, because late repeats arrive after both.
+	// A new run's signal has its own nonce, so it never matches. At most
+	// usedMax entries. Guarded by mu.
+	used map[[32]byte][sha256.Size]byte
+	// resend stops the retransmission of our latest signal to each peer.
+	// Guarded by mu.
+	resend map[[32]byte]context.CancelFunc
+}
+
+// usedMax bounds Manager.used, which otherwise keeps an entry for every peer
+// ever negotiated with.
+const usedMax = 4096
+
+// rememberUsed records the signal taken from a peer, dropping another peer's
+// entry when full. The caller holds m.mu.
+func (m *Manager) rememberUsed(peerID [32]byte, digest [sha256.Size]byte) {
+	if _, ok := m.used[peerID]; !ok && len(m.used) >= usedMax {
+		for other := range m.used {
+			delete(m.used, other)
+			break
+		}
+	}
+	m.used[peerID] = digest
+}
+
+// peerSignal is an authenticated signal payload and the digest of the
+// envelope that carried it.
+type peerSignal struct {
+	plain  []byte
+	digest [sha256.Size]byte
 }
 
 type natSession struct {
@@ -104,7 +139,7 @@ type natSession struct {
 	sendFn     func([]byte) error
 
 	probeNonce [8]byte             // random nonce identifies our probes
-	signalIn   chan []byte         // receives decrypted peer signal payloads
+	signalIn   chan peerSignal     // receives decrypted peer signal payloads
 	result     chan netip.AddrPort // receives the winning endpoint
 
 	// Set under Manager.mu once the peer's signal has arrived.
@@ -137,6 +172,8 @@ func New(conn net.PacketConn, localPort uint16, stunServer string, identity *cry
 		sessions:   make(map[[32]byte]*natSession),
 		answers:    make(map[[8]byte]probeAnswer),
 		pending:    make(map[[32]byte][]byte),
+		used:       make(map[[32]byte][sha256.Size]byte),
+		resend:     make(map[[32]byte]context.CancelFunc),
 	}
 }
 
@@ -161,7 +198,7 @@ func (m *Manager) Start(ctx context.Context, e *peer.Entry, sendFn func([]byte) 
 		peerX25519: e.X25519Pub,
 		sendFn:     sendFn,
 		probeNonce: nonce,
-		signalIn:   make(chan []byte, 4),
+		signalIn:   make(chan peerSignal, 4),
 		result:     make(chan netip.AddrPort, 1),
 		cancel:     cancel,
 	}
@@ -173,18 +210,42 @@ func (m *Manager) Start(ctx context.Context, e *peer.Entry, sendFn func([]byte) 
 		buffered = env
 		delete(m.pending, e.ID)
 	}
+	// An earlier session's signal must stop being repeated: the peer may have
+	// restarted, and would take it for this session's.
+	if stop, ok := m.resend[e.ID]; ok {
+		stop()
+	}
+	resendCtx, stopResend := context.WithCancel(ctx)
+	m.resend[e.ID] = stopResend
 	m.mu.Unlock()
 
 	if buffered != nil {
 		if plain, ok := m.authenticateSignal(e.ID, buffered); ok {
 			select {
-			case sess.signalIn <- plain:
+			case sess.signalIn <- peerSignal{plain, sha256.Sum256(buffered)}:
 			default:
 			}
 		}
 	}
 
-	go m.negotiate(sessCtx, ctx, sess)
+	go m.negotiate(sessCtx, resendCtx, sess)
+}
+
+// PeerRemoved forgets the negotiation with a peer that left: it ends any
+// session, stops repeating our signal and drops a held one. When the peer
+// returns, Start begins from nothing.
+func (m *Manager) PeerRemoved(peerID [32]byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if sess, ok := m.sessions[peerID]; ok {
+		sess.cancel()
+		delete(m.sessions, peerID)
+	}
+	if stop, ok := m.resend[peerID]; ok {
+		stop()
+		delete(m.resend, peerID)
+	}
+	delete(m.pending, peerID)
 }
 
 // DeliverSignal is called by the coord client's OnSignal callback.
@@ -202,7 +263,12 @@ func (m *Manager) DeliverSignal(fromPeerID string, envelope []byte) {
 		return
 	}
 
+	digest := sha256.Sum256(envelope)
 	m.mu.Lock()
+	if used, ok := m.used[id]; ok && used == digest {
+		m.mu.Unlock()
+		return // a repeat of a signal already acted on
+	}
 	sess, hasSess := m.sessions[id]
 	if !hasSess {
 		// No session yet: hold the sealed envelope, unless it could never
@@ -221,7 +287,7 @@ func (m *Manager) DeliverSignal(fromPeerID string, envelope []byte) {
 
 	if plain, ok := m.authenticateSignal(id, envelope); ok {
 		select {
-		case sess.signalIn <- plain:
+		case sess.signalIn <- peerSignal{plain, digest}:
 		default:
 		}
 	}
@@ -367,7 +433,10 @@ func (m *Manager) negotiate(sessCtx, parentCtx context.Context, sess *natSession
 	defer func() {
 		sess.cancel()
 		m.mu.Lock()
-		delete(m.sessions, sess.peerID)
+		// PeerRemoved and a later Start may have replaced this session.
+		if m.sessions[sess.peerID] == sess {
+			delete(m.sessions, sess.peerID)
+		}
 		m.mu.Unlock()
 	}()
 
@@ -407,8 +476,11 @@ func (m *Manager) negotiate(sessCtx, parentCtx context.Context, sess *natSession
 	select {
 	case <-sessCtx.Done():
 		return
-	case plain := <-sess.signalIn:
-		if err := json.Unmarshal(plain, &peerMsg); err != nil {
+	case sig := <-sess.signalIn:
+		m.mu.Lock()
+		m.rememberUsed(sess.peerID, sig.digest)
+		m.mu.Unlock()
+		if err := json.Unmarshal(sig.plain, &peerMsg); err != nil {
 			return
 		}
 	}
@@ -465,6 +537,9 @@ func (m *Manager) negotiate(sessCtx, parentCtx context.Context, sess *natSession
 	// Wait for a successful reply (delivered by HandleProbe).
 	select {
 	case <-probeCtx.Done():
+		if errors.Is(sessCtx.Err(), context.Canceled) {
+			return // the peer left, or the daemon is stopping
+		}
 		// Hole punching failed — hand off to the relay fallback path.
 		if m.OnPunchTimeout != nil {
 			m.OnPunchTimeout(sess.peerID)

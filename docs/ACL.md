@@ -27,6 +27,18 @@ ports = ["tcp/22", "tcp/8000-8099"]
 peers = ["bob"]                # Peer names that can only initiate connections
 ```
 
+### Network ID
+
+A policy that you sign must name the network it is for:
+
+```toml
+version = 1
+network_id = "0123456789abcdef0123456789abcdef"   # the network_id from your daemon config
+default = "deny"
+```
+
+A device applies a signed policy only if this matches its own network ID, whether the policy comes from a file or from the coordinator. So you can use one admin key for several networks without a policy for one being accepted on another. Sign a separate policy for each. Versions are counted per network. Local policy files do not need `network_id`.
+
 ### Subjects
 
 Subjects in `from` and `to` fields resolve to Ed25519 peer identities (32-byte public keys), never to VPN addresses or coordinator-assigned names.
@@ -91,7 +103,8 @@ In coordinator mode, you push the signed network policy to the coordinator (`vel
 
    The keys are saved in the coordinator database. Passing `-admin-key` replaces the saved set; leaving it out keeps it.
 3. Add the same public key to `admin_keys` in each daemon's `[daemon.policy]` section (see below). A device without it ignores network policy.
-4. Sign and push from a device in the network:
+4. Put the network's ID in the policy (`network_id`, see [Network ID](#network-id)).
+5. Sign and push from a device in the network:
 
    ```bash
    veld policy sign policy.toml --key admin.key --out policy.signed
@@ -109,7 +122,7 @@ It does not parse the policy rules, and keeps the policy across restarts.
 
 #### What each device checks
 
-Devices do not rely on the coordinator's checks. A policy received from it is applied only if one of the device's own `admin_keys` signed it and its version is higher than the newest the device has stored. So the coordinator cannot write a policy of its own, or take a device back to a version older than one it has stored. A device that has not received any policy yet has none to enforce. To have rules in force from its first start, also give it a signed policy file with `network_file`, or a local policy.
+Devices do not rely on the coordinator's checks. A policy received from it is applied only if one of the device's own `admin_keys` signed it, it names the device's network, and its version is higher than the newest the device has stored. So the coordinator cannot write a policy of its own, or take a device back to a version older than one it has stored. A device that has not received any policy yet has none to enforce. To have rules in force from its first start, also give it a signed policy file with `network_file`, or a local policy.
 
 ## Daemon Configuration
 
@@ -138,7 +151,8 @@ Network policies are only enforced when at least one admin key is pinned via `ad
 
 1. **Signature validity** — Ed25519 signature over the canonical policy payload
 2. **Signer authorization** — Signer's public key must be in `admin_keys`
-3. **Version monotonicity** — New policy version must be higher than the stored highest version (rollback protection)
+3. **Network** — The policy's `network_id` must be this node's network
+4. **Version monotonicity** — New policy version must be higher than the stored highest version for this network (rollback protection)
 
 The highest accepted version and the signed envelope are persisted next to the identity file (`network-policy.bin`, mode 0600) and loaded **before the tunnel comes up**, surviving daemon restarts.
 
@@ -223,7 +237,7 @@ Keep this key secure! It is used to sign network policies.
 
 ### `veld policy sign <policy.toml> --key admin.key [--out policy.signed]`
 
-Sign a policy TOML file with an admin private key, producing a signed network policy envelope. The envelope includes the canonical policy, version, signer public key, and Ed25519 signature. Refuses to overwrite an existing output file if its version is >= the new policy's version.
+Sign a policy TOML file, which must set `network_id`, with an admin private key, producing a signed network policy envelope. The envelope includes the canonical policy, version, signer public key, and Ed25519 signature. Refuses to overwrite an existing output file if its version is >= the new policy's version.
 
 ```bash
 $ veld policy sign policy.toml --key admin.key --out policy.signed
@@ -382,6 +396,7 @@ ports = ["tcp/22"]
 | Policy reload removes a rule | Existing flows re-checked; revoked connections dropped |
 | Coordinator sends lower version | Refused by peer (rollback protection) |
 | Coordinator sends forged envelope | Refused by peer (signature/pinned key check) |
+| Policy for another network | Refused by the device; `veld policy push` refuses it too |
 
 ## Testing ACL Policies
 

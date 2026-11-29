@@ -357,6 +357,11 @@ func (s *Server) Register(ctx context.Context, req *coordv1.RegisterRequest) (*c
 		s.hooks.OnSubnetRouteAdvertised(ctx, peer, pfx)
 	}
 
+	// A registration starts a new run of the peer. Signals held until now
+	// were meant for the previous one and would mislead this one. This must
+	// happen before the JOIN below makes others signal it again.
+	s.bus.DropPendingSignals(peerID)
+
 	// Fetch current network policy for the Register response.
 	policyEnvelope, _, err := s.registry.GetNetworkPolicy(req.NetworkId)
 	if err != nil {
