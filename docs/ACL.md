@@ -82,6 +82,10 @@ Veld enforces two policy layers:
 
 A packet passes only if **BOTH** policies allow it. Missing local policy = defer to network policy.
 
+### Fragmented Packets
+
+A large packet can be split into several fragments, and only the first one carries the ports. That one is checked against the rules; the others pass if it did, and are checked again so a policy change applies at once. A fragment that arrives before the first one, more than 30 seconds after it, or that overlaps the checked header is dropped.
+
 ## Operating Modes
 
 ### Static Mode (Local File Only)

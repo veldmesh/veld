@@ -66,6 +66,8 @@ type Dispatcher struct {
 
 	// Flow table for connection tracking
 	flowTable *acl.FlowTable
+	// Fragmented datagrams whose first fragment passed the policy
+	fragments fragmentTable
 
 	// Drop counters and logging
 	dropCounters *acl.DropCounters
@@ -294,10 +296,14 @@ func (d *Dispatcher) handleTunPacket(pkt []byte) {
 	// Outbound ACL check: this node (self) -> destination peer
 	pd := d.getPolicyDecider()
 	if pd != nil && flow.Proto != 0 {
-		allowed, dec, port := d.filter(pd, flow, kind, d.selfPeerID, entry.ID)
+		allowed, dec, port := d.filterPacket(pd, pkt, flow, kind, d.selfPeerID, entry.ID)
 		if !allowed {
 			d.recordDrop(entry.ID, dec, kind, flow.Proto, port)
-			d.sendReject(entry, flow, pkt)
+			// No rejection for a later fragment: it has no ports, and the
+			// first one is rejected if the datagram isn't allowed.
+			if frag, ok := acl.ParseFragment(pkt); !ok || frag.Offset == 0 {
+				d.sendReject(entry, flow, pkt)
+			}
 			return
 		}
 	}
@@ -395,7 +401,7 @@ func (d *Dispatcher) handleUDPPacket(pkt []byte, addr net.Addr) {
 				return
 			}
 
-			allowed, dec, port := d.filter(pd, flow, kind, entry.ID, d.selfPeerID)
+			allowed, dec, port := d.filterPacket(pd, plain, flow, kind, entry.ID, d.selfPeerID)
 			if !allowed {
 				d.recordDrop(entry.ID, dec, kind, flow.Proto, port)
 				return
