@@ -102,6 +102,8 @@ Also check these:
 - Nodes register under their own name instead of `host`.
 - `veld-coord` now shuts down while nodes are connected, instead of waiting for
   them to disconnect.
+- `veld status` lists peers as they are now. It could show none while they were
+  connected.
 - With a coord server, a node that restarted could stay unreachable until the
   other nodes were restarted too.
 
