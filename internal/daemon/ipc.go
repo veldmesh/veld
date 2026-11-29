@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -60,6 +61,7 @@ type IPCServer struct {
 	socketPath        string
 	mu                sync.Mutex
 	status            StatusResponse
+	peerSource        func() []PeerStatus
 	stopFn            func()
 	srv               *http.Server
 	listener          net.Listener
@@ -114,6 +116,14 @@ func (s *IPCServer) SetNetworkPolicyPusher(p NetworkPolicyPusher) {
 	s.netPolicyPusher = p
 }
 
+// SetPeerSource makes GET /api/status list the peers as they are when it is
+// asked. Peers join, connect and leave without UpdateStatus being called.
+func (s *IPCServer) SetPeerSource(f func() []PeerStatus) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.peerSource = f
+}
+
 // UpdateStatus atomically replaces the cached status.
 func (s *IPCServer) UpdateStatus(st StatusResponse) {
 	s.mu.Lock()
@@ -166,7 +176,11 @@ func (s *IPCServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	st := s.status
+	peerSource := s.peerSource
 	s.mu.Unlock()
+	if peerSource != nil {
+		st.Peers = peerSource()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(st); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -304,9 +318,11 @@ func dropCountersToStatus(dc *acl.DropCounters) ipctypes.DropCountersStatus {
 	return resp
 }
 
-// peerTableSnapshot returns the current peer table as PeerStatus slice.
+// peerTableSnapshot returns the current peer table as PeerStatus slice,
+// ordered by VPN address.
 func peerTableSnapshot(tbl *peer.Table) []PeerStatus {
 	entries := tbl.List()
+	slices.SortFunc(entries, func(a, b *peer.Entry) int { return a.VPNAddr.Compare(b.VPNAddr) })
 	out := make([]PeerStatus, 0, len(entries))
 	for _, e := range entries {
 		ep := e.GetEndpoint()

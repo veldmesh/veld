@@ -556,6 +556,7 @@ func NewFromConfig(cfg *intconfig.Config) (*Daemon, error) {
 	d.ipcSrv = NewIPCServer(socketPath, func() {
 		d.Stop()
 	}, d, d, d)
+	d.ipcSrv.SetPeerSource(func() []PeerStatus { return peerTableSnapshot(d.peerTbl) })
 
 	// Wire up DNS stub resolver if enabled.
 	if cfg.DNS.Enabled {
@@ -1053,18 +1054,12 @@ func (d *Daemon) updateIPCStatus() {
 		peerID = d.coordCli.PeerID()
 	}
 
-	peers := peerTableSnapshot(d.peerTbl)
-	if peers == nil {
-		peers = []PeerStatus{}
-	}
-
 	st := StatusResponse{
 		Running:   true,
 		VPNAddr:   vpnAddr.String(),
 		PeerID:    peerID,
 		NetworkID: hex.EncodeToString(d.networkID[:]),
 		CoordAddr: coordAddr,
-		Peers:     peers,
 	}
 	d.ipcSrv.UpdateStatus(st)
 }
