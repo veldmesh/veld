@@ -126,7 +126,7 @@ It does not parse the policy rules, and keeps the policy across restarts.
 
 #### What each device checks
 
-Devices do not rely on the coordinator's checks. A policy received from it is applied only if one of the device's own `admin_keys` signed it, it names the device's network, and its version is higher than the newest the device has stored. So the coordinator cannot write a policy of its own, or take a device back to a version older than one it has stored. A device that has not received any policy yet has none to enforce. To have rules in force from its first start, also give it a signed policy file with `network_file`, or a local policy.
+Devices do not rely on the coordinator's checks. A policy received from it is applied only if one of the device's own `admin_keys` signed it, it names the device's network, and its version is higher than the newest the device has stored. So the coordinator cannot write a policy of its own, or take a device back to a version older than one it has stored. A device with `admin_keys` blocks all VPN traffic until it has accepted a policy. To let it work before it can reach the coordinator for the first time, also give it a signed policy file with `network_file`.
 
 ## Daemon Configuration
 
@@ -151,7 +151,11 @@ admin_keys   = ["ed25519:AAAA...", "ed25519:BBBB..."]  # Pinned admin public key
 
 ### Network Policy Verification
 
-Network policies are only enforced when at least one admin key is pinned via `admin_keys`. Without pinned keys, network policy files are ignored (logged once at startup). The daemon verifies:
+Network policies are only enforced when at least one admin key is pinned via `admin_keys`. Without pinned keys, network policy files are ignored (logged once at startup).
+
+**Pinning a key makes a network policy mandatory.** While the device has none, it drops all VPN traffic, in both directions, whatever its local policy says. This applies on first start, and when the stored policy can't be used: it is unreadable, its signer is no longer pinned, or it is for another network. `veld policy status` and the daemon log say when this is why traffic is blocked. Connections to the coordinator and relay are not VPN traffic and keep working, so the policy can still arrive.
+
+The daemon verifies:
 
 1. **Signature validity** — Ed25519 signature over the canonical policy payload
 2. **Signer authorization** — Signer's public key must be in `admin_keys`
@@ -391,7 +395,8 @@ ports = ["tcp/22"]
 | Local policy file unparseable | Daemon refuses to start (fail closed) |
 | Local policy file group/world-writable | Daemon refuses to start |
 | Local policy invalid (unknown peer, bad port) | Daemon refuses to start |
-| Network policy unavailable | Local policy only (if present) |
+| No usable network policy, `admin_keys` set | All VPN traffic blocked until one is accepted |
+| No network policy, no `admin_keys` | Local policy only (if present) |
 | Network policy forged signature | Ignored, current policy kept, logged |
 | Network policy unpinned signer | Ignored, current policy kept, logged |
 | Network policy version <= stored | Ignored as rollback, current policy kept, logged |

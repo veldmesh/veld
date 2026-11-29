@@ -60,10 +60,13 @@ Also check these:
 - **Access control lists.** Local policy files restrict which peers can connect,
   on which protocols and ports, including outbound-only peers. A network policy
   signed with an admin key can be added; it names the network it is for, and
-  where both apply, both must allow the connection. Without a policy, traffic is
-  not restricted. You can copy the signed file to each node yourself, or start
-  `veld-coord` with `-admin-key` and send it to connected nodes with
-  `veld policy push`. New `veld policy` commands
+  where both apply, both must allow the connection. Without a policy or an admin
+  key, traffic is not restricted. A node with `admin_keys` set drops all VPN
+  traffic until it has accepted a network policy signed by one of those keys, so
+  publish the policy when you add the keys. If you tried this in `v0.3.0-rc.1`,
+  such a node was unrestricted until its first policy arrived. You can copy the
+  signed file to each node yourself, or start `veld-coord` with `-admin-key` and
+  send it to connected nodes with `veld policy push`. New `veld policy` commands
   include `check`, `test`, `status`, `keygen`, `sign`, `push` and `reload`. See
   [docs/ACL.md](docs/ACL.md).
 - **Userspace mode**, which runs without a kernel TUN device. It has limits,
