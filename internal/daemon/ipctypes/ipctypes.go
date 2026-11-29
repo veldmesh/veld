@@ -28,6 +28,8 @@ type NetworkPolicyStatus struct {
 	Age                string `json:"age"`
 	CoordinatorVersion int    `json:"coordinator_version"`
 	CoordinatorRefused bool   `json:"coordinator_refused"`
+	// Blocking is set when all traffic is dropped for want of a network policy.
+	Blocking bool `json:"blocking"`
 }
 
 type DropCountersStatus struct {

@@ -22,22 +22,23 @@ const MaxRecentDrops = 100
 // LocalPolicyLoader loads and manages the local ACL policy file.
 // It handles validation, hot-reload on SIGHUP/file change, and integrates with the PolicySwap.
 type LocalPolicyLoader struct {
-	path          string
-	selfPeerID    [32]byte // this node's Ed25519 public key
-	peerLookup    func(name string) ([32]byte, bool)
-	swap          *PolicySwap
-	networkSwap   *PolicySwap // optional network policy swap
-	mu            sync.RWMutex
-	stopCh        chan struct{}
-	watcher       *fsnotify.Watcher
-	lastModTime   time.Time
-	lastErrorLog  time.Time
-	dropCounters  *DropCounters
-	wg            sync.WaitGroup
-	policyHash    string // hash of the policy bytes that were actually parsed
-	policyVersion int    // version of the loaded policy
-	policyDefault string // default action of the loaded policy
-	policyRules   int    // number of rules in the loaded policy
+	requireNetwork bool
+	path           string
+	selfPeerID     [32]byte // this node's Ed25519 public key
+	peerLookup     func(name string) ([32]byte, bool)
+	swap           *PolicySwap
+	networkSwap    *PolicySwap // optional network policy swap
+	mu             sync.RWMutex
+	stopCh         chan struct{}
+	watcher        *fsnotify.Watcher
+	lastModTime    time.Time
+	lastErrorLog   time.Time
+	dropCounters   *DropCounters
+	wg             sync.WaitGroup
+	policyHash     string // hash of the policy bytes that were actually parsed
+	policyVersion  int    // version of the loaded policy
+	policyDefault  string // default action of the loaded policy
+	policyRules    int    // number of rules in the loaded policy
 }
 
 // DropEvent represents a dropped packet event for the policy status.
@@ -454,15 +455,25 @@ type PolicyInfo struct {
 type dynamicCombinedPolicy struct {
 	localSwap   *PolicySwap
 	networkSwap *PolicySwap
+	// requireNetwork blocks everything while no network policy is loaded.
+	requireNetwork bool
 }
 
-// Enforcing reports whether a local or network policy is loaded. Without one
-// every packet is allowed.
+func (d *dynamicCombinedPolicy) awaitingNetworkPolicy() bool {
+	return d.requireNetwork && d.networkSwap.Load() == nil
+}
+
+// Enforcing reports whether packets are filtered: a policy is loaded or a
+// network policy is required. Otherwise every packet is allowed.
 func (d *dynamicCombinedPolicy) Enforcing() bool {
-	return d.localSwap.Load() != nil || d.networkSwap.Load() != nil
+	return d.requireNetwork || d.localSwap.Load() != nil || d.networkSwap.Load() != nil
 }
 
 func (d *dynamicCombinedPolicy) Decide(src, dst [32]byte, proto Proto, port uint16) Decision {
+	if d.awaitingNetworkPolicy() {
+		return Decision{Action: ActionDeny, RuleIndex: -1}
+	}
+
 	// Check local policy at decision time
 	local := d.localSwap.Load()
 	if local == nil {
@@ -495,15 +506,29 @@ func (d *dynamicCombinedPolicy) Decide(src, dst [32]byte, proto Proto, port uint
 	return netDec
 }
 
+// RequireNetworkPolicy makes CombinedPolicy block all traffic while no network
+// policy is loaded. It is for nodes with pinned admin keys: they expect rules
+// from an admin, so having none must not mean no restrictions. Call it before
+// CombinedPolicy.
+func (l *LocalPolicyLoader) RequireNetworkPolicy() {
+	l.mu.Lock()
+	l.requireNetwork = true
+	l.mu.Unlock()
+}
+
 // CombinedPolicy returns a PolicyDecider that combines local and network policies.
 // The returned decider checks both policy swaps at decision time, so hot-reloaded
 // changes (including file deletion) take effect immediately without SIGHUP.
 // If no local policy is loaded, defers to network policy.
-// If both local and network are nil, allows all traffic (no filtering, as pre-ACL).
+// If both local and network are nil, allows all traffic (no filtering, as pre-ACL),
+// unless RequireNetworkPolicy was called.
 func (l *LocalPolicyLoader) CombinedPolicy() PolicyDecider {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
 	return &dynamicCombinedPolicy{
-		localSwap:   l.swap,
-		networkSwap: l.networkSwap,
+		localSwap:      l.swap,
+		networkSwap:    l.networkSwap,
+		requireNetwork: l.requireNetwork,
 	}
 }
 

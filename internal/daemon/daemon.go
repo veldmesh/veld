@@ -64,10 +64,12 @@ type Daemon struct {
 	// ACL policy
 	localPolicySwap *acl.PolicySwap
 	netPolicySwap   *acl.PolicySwap
-	policyLoader    *acl.LocalPolicyLoader
-	netPolicyLoader *acl.NetworkPolicyLoader
-	policyDecider   acl.PolicyDecider // combined local + network
-	selfPeerID      [32]byte
+	// requiresNetPolicy is set when admin keys are pinned (see NewDaemon)
+	requiresNetPolicy bool
+	policyLoader      *acl.LocalPolicyLoader
+	netPolicyLoader   *acl.NetworkPolicyLoader
+	policyDecider     acl.PolicyDecider // combined local + network
+	selfPeerID        [32]byte
 
 	mu                 sync.Mutex
 	vpnAddr            netip.Addr
@@ -307,6 +309,15 @@ func NewFromConfig(cfg *intconfig.Config) (*Daemon, error) {
 	// Register network policy decider (from netPolicySwap) with local policy loader
 	// MUST be called before CombinedPolicy() so the dynamicCombinedPolicy captures the network swap
 	d.policyLoader.SetNetworkPolicy(d.netPolicySwap)
+	// Pinned admin keys mean this node expects an admin's rules: until it has
+	// them, nothing passes.
+	if len(adminKeys) > 0 {
+		d.policyLoader.RequireNetworkPolicy()
+		d.requiresNetPolicy = true
+		if d.netPolicySwap.Load() == nil {
+			log.Printf("network policy: admin_keys are set but no network policy is loaded: all VPN traffic is blocked until one arrives")
+		}
+	}
 	// Combined policy decider (local + network)
 	// Local policy loader's CombinedPolicy reads from localPolicySwap and uses networkPolicySwap as network
 	d.policyDecider = d.policyLoader.CombinedPolicy()
@@ -1094,6 +1105,7 @@ func (d *Daemon) NetworkPolicyStatus() ipctypes.NetworkPolicyStatus {
 		Age:                npStatus.Age,
 		CoordinatorVersion: coordVersion,
 		CoordinatorRefused: coordRefused,
+		Blocking:           d.requiresNetPolicy && d.netPolicySwap.Load() == nil,
 	}
 }
 

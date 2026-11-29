@@ -853,6 +853,9 @@ func runPolicyStatus(cobraCmd *cobra.Command, args []string) error {
 	} else {
 		out.Printf("  (none)\n")
 	}
+	if result.NetworkPolicy.Blocking {
+		out.Printf("  All VPN traffic is blocked: admin_keys are set and no network policy has been accepted.\n")
+	}
 	if line := coordinatorPolicyLine(result.NetworkPolicy.Version, result.NetworkPolicy.CoordinatorVersion,
 		result.NetworkPolicy.CoordinatorRefused); line != "" {
 		out.Printf("  %s\n", line)
