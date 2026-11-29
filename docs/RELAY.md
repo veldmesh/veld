@@ -55,8 +55,10 @@ The relay is a single static binary built from [`cmd/veld-relay`](../cmd/veld-re
 
 ```sh
 make veld-relay     # → bin/veld-relay
-# or copy veld-relay out of a release archive to /usr/local/bin/
 ```
+
+The release archives do not include `veld-relay`. Build it from the same version
+of the source as your nodes run, then copy it to `/usr/local/bin/`.
 
 It takes a TCP listen address and a path to an identity keystore:
 
