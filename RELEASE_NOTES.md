@@ -23,6 +23,15 @@ an interruption.** Do not count on old and new binaries working side by side:
   more than 30 seconds off its own, and handshakes between nodes have the same
   limit.
 
+**Stop the nodes before the coord server.** The v0.2.1 `veld-coord` does not
+exit while nodes are connected. If you restart it with nodes still connected,
+force it to stop, or the new one cannot open the database
+(`open bbolt: timeout`).
+
+**Relays are built from source.** The release archives do not include
+`veld-relay`. Check out the same version as your nodes and run
+`make veld-relay`.
+
 Also check these:
 
 - **Saved peer key pins are reset.** The new daemon cannot convert the pins
@@ -51,9 +60,10 @@ Also check these:
 - **Access control lists.** Local policy files restrict which peers can connect,
   on which protocols and ports, including outbound-only peers. A network policy
   signed with an admin key can be added; it names the network it is for, and
-  where both apply, both must allow the connection. Without a policy, traffic is not restricted. You can copy the
-  signed file to each node yourself, or start `veld-coord` with `-admin-key` and
-  send it to connected nodes with `veld policy push`. New `veld policy` commands
+  where both apply, both must allow the connection. Without a policy, traffic is
+  not restricted. You can copy the signed file to each node yourself, or start
+  `veld-coord` with `-admin-key` and send it to connected nodes with
+  `veld policy push`. New `veld policy` commands
   include `check`, `test`, `status`, `keygen`, `sign`, `push` and `reload`. See
   [docs/ACL.md](docs/ACL.md).
 - **Userspace mode**, which runs without a kernel TUN device. It has limits,
