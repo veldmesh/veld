@@ -1,8 +1,11 @@
 # Winget manifest — submit via PR to microsoft/winget-pkgs under
 # manifests/v/veldmesh/veld/<version>/
 # Run `winget validate --manifest .` locally before submitting.
+# The release workflow fills __VERSION__ and __SHA_WINDOWS_AMD64__ from the signed
+# checksums.txt (packaging/winget/fill-manifest.sh) and attaches the result to
+# the release as veldmesh.veld.yaml. Not generated for pre-releases.
 PackageIdentifier: veldmesh.veld
-PackageVersion: 0.1.0
+PackageVersion: __VERSION__
 PackageName: Veld
 Publisher: Veld Authors
 PublisherUrl: https://veldmesh.io
@@ -22,13 +25,15 @@ Tags:
 Installers:
   - Architecture: x64
     InstallerType: zip
-    InstallerUrl: https://github.com/veldmesh/veld/releases/download/v0.1.0/veld-v0.1.0-windows_amd64.tar.gz
-    InstallerSha256: FILL_IN_FROM_CHECKSUMS_TXT
+    InstallerUrl: https://github.com/veldmesh/veld/releases/download/v__VERSION__/veld-v__VERSION__-windows_amd64.zip
+    InstallerSha256: __SHA_WINDOWS_AMD64__
     NestedInstallerType: portable
     NestedInstallerFiles:
       - RelativeFilePath: veld.exe
         PortableCommandAlias: veld
       - RelativeFilePath: veld-daemon.exe
         PortableCommandAlias: veld-daemon
+      - RelativeFilePath: veld-coord.exe
+        PortableCommandAlias: veld-coord
 ManifestType: singleton
 ManifestVersion: 1.6.0

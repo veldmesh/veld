@@ -144,19 +144,20 @@ jobs:
           EXT="${{ steps.vars.outputs.ext }}"
           # Every archive carries the license texts: LICENSE (MIT, with the
           # note on which directories are MIT) and LICENSE-coord (BSL-1.1,
-          # which covers veld-coord).
+          # which covers veld-coord), plus the third-party license texts.
           cp LICENSE "$OUTDIR/LICENSE"
           cp coord/LICENSE "$OUTDIR/LICENSE-coord"
+          cp THIRD_PARTY_NOTICES.md "$OUTDIR/THIRD_PARTY_NOTICES.md"
           if [ "${{ matrix.goos }}" = "windows" ]; then
             zip -q "$GITHUB_WORKSPACE/veld-${{ github.ref_name }}-${PLATFORM}.zip" \
               -j "$OUTDIR/veld${EXT}" "$OUTDIR/veld-daemon${EXT}" "$OUTDIR/veld-coord${EXT}" \
-              "$OUTDIR/LICENSE" "$OUTDIR/LICENSE-coord" \
+              "$OUTDIR/LICENSE" "$OUTDIR/LICENSE-coord" "$OUTDIR/THIRD_PARTY_NOTICES.md" \
               "$OUTDIR/wintun.dll" "$OUTDIR/wintun-LICENSE.txt"
           else
             tar -czf "veld-${{ github.ref_name }}-${PLATFORM}.tar.gz" \
               -C "$OUTDIR" \
               "veld${EXT}" "veld-daemon${EXT}" "veld-coord${EXT}" \
-              LICENSE LICENSE-coord
+              LICENSE LICENSE-coord THIRD_PARTY_NOTICES.md
           fi
           test -f "veld-${{ github.ref_name }}-${PLATFORM}.${{ steps.vars.outputs.archive_ext }}"
 
@@ -240,6 +241,21 @@ jobs:
           cp packaging/aur/PKGBUILD release-assets/PKGBUILD
           sh packaging/aur/update-pkgbuild.sh "${GITHUB_REF_NAME#v}" \
             release-assets/checksums.txt release-assets/PKGBUILD
+
+      - name: Generate winget manifest
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          cp packaging/winget/veldmesh.veld.yaml release-assets/veldmesh.veld.yaml
+          sh packaging/winget/fill-manifest.sh "${GITHUB_REF_NAME#v}" \
+            release-assets/checksums.txt release-assets/veldmesh.veld.yaml
+
+      - name: Upload winget manifest
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" release-assets/veldmesh.veld.yaml \
+            --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Upload AUR PKGBUILD
         if: ${{ !contains(github.ref_name, '-') }}

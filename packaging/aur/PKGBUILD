@@ -24,4 +24,5 @@ package() {
     install -Dm755 veld-coord  "${pkgdir}/usr/bin/veld-coord"
     install -Dm644 LICENSE       "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
     install -Dm644 LICENSE-coord "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-coord"
+    install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_NOTICES.md"
 }
