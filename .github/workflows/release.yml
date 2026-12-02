@@ -142,14 +142,21 @@ jobs:
           PLATFORM="${{ steps.vars.outputs.platform }}"
           OUTDIR="${{ steps.vars.outputs.outdir }}"
           EXT="${{ steps.vars.outputs.ext }}"
+          # Every archive carries the license texts: LICENSE (MIT, with the
+          # note on which directories are MIT) and LICENSE-coord (BSL-1.1,
+          # which covers veld-coord).
+          cp LICENSE "$OUTDIR/LICENSE"
+          cp coord/LICENSE "$OUTDIR/LICENSE-coord"
           if [ "${{ matrix.goos }}" = "windows" ]; then
             zip -q "$GITHUB_WORKSPACE/veld-${{ github.ref_name }}-${PLATFORM}.zip" \
               -j "$OUTDIR/veld${EXT}" "$OUTDIR/veld-daemon${EXT}" "$OUTDIR/veld-coord${EXT}" \
+              "$OUTDIR/LICENSE" "$OUTDIR/LICENSE-coord" \
               "$OUTDIR/wintun.dll" "$OUTDIR/wintun-LICENSE.txt"
           else
             tar -czf "veld-${{ github.ref_name }}-${PLATFORM}.tar.gz" \
               -C "$OUTDIR" \
-              "veld${EXT}" "veld-daemon${EXT}" "veld-coord${EXT}"
+              "veld${EXT}" "veld-daemon${EXT}" "veld-coord${EXT}" \
+              LICENSE LICENSE-coord
           fi
           test -f "veld-${{ github.ref_name }}-${PLATFORM}.${{ steps.vars.outputs.archive_ext }}"
 

@@ -5,15 +5,14 @@ PackageIdentifier: veldmesh.veld
 PackageVersion: 0.1.0
 PackageName: Veld
 Publisher: Veld Authors
-PublisherUrl: https://veld.io
+PublisherUrl: https://veldmesh.io
 PublisherSupportUrl: https://github.com/veldmesh/veld/issues
-PackageUrl: https://veld.io
-License: MIT
+PackageUrl: https://veldmesh.io
+License: MIT and BUSL-1.1
 LicenseUrl: https://github.com/veldmesh/veld/blob/main/LICENSE
 ShortDescription: Zero-trust mesh VPN daemon and CLI
 Description: >-
-  Veld is a peer-to-peer encrypted mesh VPN. Per-network pricing, not per-user.
-  Built on Noise IK. Traffic never passes through Veld's servers.
+  Veld is a peer-to-peer encrypted mesh VPN. Built on Noise IK. Traffic is end-to-end encrypted between devices.
 Tags:
   - vpn
   - networking
