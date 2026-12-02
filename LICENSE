@@ -22,13 +22,15 @@ SOFTWARE.
 
 ---
 
-Note: This MIT License applies to the daemon, CLI, tray app, and tests:
+Note: This MIT License applies to the daemon, CLI, tray app, embeddable
+library, protocol definitions and tests:
 - `cmd/` (except `cmd/veld-relay`)
-- `internal/` (except `internal/coord`)
+- `internal/` (including `internal/coord`, the coordination client)
+- `pkg/`
+- `proto/` and `gen/`
 - `tray/`
 - `tests/e2e/`
 
 The following are licensed under the Business Source License 1.1 (BSL-1.1):
 - Coordination server (`coord/`) — see coord/LICENSE
-- Coord client library (`internal/coord`) — see coord/LICENSE
 - Relay server (`relay/`, `cmd/veld-relay`) — see relay/LICENSE

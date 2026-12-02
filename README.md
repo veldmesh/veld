@@ -12,8 +12,7 @@ Traffic flows directly between your devices. When direct connection isn't possib
 |---|---|---|
 | Traffic routing | Via relay if direct fails | Direct P2P for most NATs. Relay via a mesh peer when hole punching fails (e.g., symmetric NAT on both sides) — see [docs/RELAY.md](docs/RELAY.md). |
 | Coord server sees traffic | No (DERP relays forward encrypted WireGuard packets) | Coord server never carries or reads traffic. It stores public keys, names, VPN addresses, subnet routes, network policy blobs, and hour-rounded last-seen on disk; endpoints are kept in memory only. |
-| Open source | Client only | Daemon + CE coord server (BSL) |
-| Pricing model | Per user | Per network |
+| Source | Client open source | Daemon and client MIT; coord and relay servers source-available (BSL) |
 | Runs without a server | No | Yes (static config or LAN mDNS) |
 | IoT / OpenWrt | Yes (MIPSLE, ARMv6, ARMv7, ARM64) | Yes (MIPS, MIPSLE, ARMv6, ARMv7, ARM64) |
 
@@ -195,10 +194,11 @@ Contributions to the daemon, CLI, CE coord server, and docs are welcome. Please 
 
 ## License
 
-The **daemon, CLI, tray app, and tests** (`cmd/` except `cmd/veld-relay`; `internal/` except `internal/coord`; `tray/`; `tests/e2e/`) are licensed under the **MIT License**. Note the **relay client** (`internal/relay`, linked into every daemon) stays MIT; the wire protocol is open.
+The **daemon, CLI, tray app, embeddable library (`pkg/`), coordination client (`internal/coord`), relay client (`internal/relay`), protocol definitions (`proto/`, `gen/`) and tests** are licensed under the **MIT License**. Everything linked into the daemon is MIT, and the wire protocol is open.
 
-The **coordination server** (`coord/`) and the **coord client library** (`internal/coord`) are licensed under the **Business Source License 1.1 (BSL-1.1)**. Source code is publicly available. You may self-host them for personal or internal use. You may not offer the coordination server as a competing managed network service. The license converts to Apache 2.0 four years after each version's release date.
+The **coordination server** (`coord/`) is licensed under the **Business Source License 1.1 (BSL-1.1)**. The source is publicly available, but BSL is not an open source license. You may use it in production, including self-hosting, as long as you do not offer it to third parties on a hosted or embedded basis as a competing mesh VPN coordination service. Each version converts to Apache 2.0 four years after its release date.
 
-The **relay server** (`relay/`, `cmd/veld-relay`) is licensed under BSL-1.1 on the same terms: source available, self-host it freely for personal or internal use, but you may not offer it to others as a hosted relay or mesh VPN service. Converts to Apache 2.0 four years after each version's release.
+The **relay server** (`relay/`, `cmd/veld-relay`) is licensed under BSL-1.1 on the same pattern: you may run it in production, but you may not offer it to third parties on a hosted, managed or embedded basis as a relay service or as part of a competing mesh VPN service. It converts to Apache 2.0 four years after each version's release.
 
 See [`LICENSE`](LICENSE), [`coord/LICENSE`](coord/LICENSE), and [`relay/LICENSE`](relay/LICENSE) for full terms.
+

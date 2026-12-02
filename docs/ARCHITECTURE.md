@@ -247,7 +247,7 @@ rejected by default in the CE/free tier (`RejectSubnetPolicy`).
 |---|---|
 | Coord server is blind after handshake | Server stores only pubkeys/endpoints; NAT signals are end-to-end encrypted; no data plane transits the server |
 | Private key never leaves the device | Ed25519 identity is generated locally and persisted 0600; only public keys cross the wire; no RPC requests a secret |
-| Deterministic, verifiable | Daemon, CLI, and coord server are MIT/BSL open source; protocol is in `proto/` and documented in `DEVELOPMENT.md` |
+| Deterministic, verifiable | Daemon and CLI are MIT; the coord and relay servers are source-available (BSL); protocol is in `proto/` and documented in `DEVELOPMENT.md` |
 | Peers in an org are isolated | `network_id` scoping on every coord RPC |
 | Nobody can register a peer but its key holder | `Register` requires an Ed25519 proof-of-possession signature over the request's identity fields plus a fresh timestamp (±120 s); verified before any registry write |
 | Compromised coord server ≠ compromised sessions | A malicious or pwned server can re-route handshakes, but TOFU key pinning (`internal/tofu/`) on a fresh-connect fingerprint blocks key substitution on subsequent connections |

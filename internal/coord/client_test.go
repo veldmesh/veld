@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Veld Authors.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT
 package coord_test
 
 import (
@@ -673,3 +673,5 @@ func signedRegisterReq(t *testing.T, id *crypto.Identity, networkID, token, name
 	})
 	return req
 }
+
+// Test helper comment to trigger PR metadata update
