@@ -673,3 +673,5 @@ func signedRegisterReq(t *testing.T, id *crypto.Identity, networkID, token, name
 	})
 	return req
 }
+
+// Test helper comment to trigger PR metadata update
