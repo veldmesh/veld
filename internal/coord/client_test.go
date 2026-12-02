@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Veld Authors.
-// SPDX-License-Identifier: BUSL-1.1
+// SPDX-License-Identifier: MIT
 package coord_test
 
 import (

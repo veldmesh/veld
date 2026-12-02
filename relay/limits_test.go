@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Veld Authors.
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BUSL-1.1
 package relay
 
 import (
