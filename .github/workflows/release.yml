@@ -186,6 +186,19 @@ jobs:
         with:
           fetch-depth: 0    # release notes list the commits since the previous tag
 
+      # Verify THIRD_PARTY_NOTICES.md matches current go.mod. The script collects
+      # licenses for all target platforms (linux/windows/darwin) via go list, so
+      # platform-specific dependencies are included. If the committed file is stale
+      # (e.g., a dependency was added but the script wasn't rerun), the job fails.
+      - name: Verify third-party notices
+        run: |
+          sh packaging/third-party-notices.sh
+          if ! git diff --quiet THIRD_PARTY_NOTICES.md; then
+            echo "THIRD_PARTY_NOTICES.md is out of date; run packaging/third-party-notices.sh and commit the update" >&2
+            git diff THIRD_PARTY_NOTICES.md
+            exit 1
+          fi
+
       # The checkout can leave the pushed tag as a lightweight ref; fetch the
       # real tag objects so the annotated tag's message (the Highlights) is there.
       - name: Write release notes
