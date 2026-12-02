@@ -201,3 +201,4 @@ The **coordination server** (`coord/`) is licensed under the **Business Source L
 The **relay server** (`relay/`, `cmd/veld-relay`) is licensed under BSL-1.1 on the same pattern: you may run it in production, but you may not offer it to third parties on a hosted, managed or embedded basis as a relay service or as part of a competing mesh VPN service. It converts to Apache 2.0 four years after each version's release.
 
 See [`LICENSE`](LICENSE), [`coord/LICENSE`](coord/LICENSE), and [`relay/LICENSE`](relay/LICENSE) for full terms.
+
