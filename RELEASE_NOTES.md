@@ -3,7 +3,7 @@
 Notes for upcoming and past releases. User-visible behavior changes and
 deployment coordination requirements are recorded here before they ship.
 
-## Unreleased
+## v0.3.0
 
 Changes since v0.2.1. Read the upgrade notes before you replace any binary.
 
@@ -69,6 +69,11 @@ Also check these:
   send it to connected nodes with `veld policy push`. New `veld policy` commands
   include `check`, `test`, `status`, `keygen`, `sign`, `push` and `reload`. See
   [docs/ACL.md](docs/ACL.md).
+
+  A device refuses any network policy older than the newest one it has stored.
+  A device that has never stored one cannot tell whether the first policy it
+  receives is the latest, so give new devices the current signed policy with
+  `network_file`.
 - **Userspace mode**, which runs without a kernel TUN device. It has limits,
   including no subnet routes and no LAN discovery. See
   [docs/USERSPACE.md](docs/USERSPACE.md).
@@ -80,6 +85,14 @@ Also check these:
   load balancers (`-proxy-protocol-from`).
 - **CLI:** `veld login --token` and `veld join` can read the token from standard
   input, which keeps it out of the process list.
+
+### Licensing
+
+- The coordination client (`internal/coord`) is now MIT licensed, like the
+  daemon and the relay client. The coordination server (`coord/`) and the relay
+  server (`relay/`, `cmd/veld-relay`) stay under BSL-1.1.
+- Release archives now include `LICENSE`, `LICENSE-coord` and
+  `THIRD_PARTY_NOTICES.md`. Homebrew, AUR and winget list both licenses.
 
 ### Security
 
