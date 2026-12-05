@@ -2,8 +2,8 @@
 # Do not edit it directly in the homebrew-tap repo — edit the template and re-release.
 class Veld < Formula
   desc "Zero-trust mesh VPN daemon and CLI"
-  homepage "https://veld.io"
-  license "MIT"
+  homepage "https://veldmesh.io"
+  license all_of: ["MIT", "BUSL-1.1"]
   version "__VERSION__"
 
   on_macos do
@@ -30,6 +30,7 @@ class Veld < Formula
     bin.install "veld"
     bin.install "veld-daemon"
     bin.install "veld-coord"
+    prefix.install "LICENSE", "LICENSE-coord", "THIRD_PARTY_NOTICES.md"
   end
 
   service do
