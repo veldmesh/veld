@@ -5,7 +5,7 @@
 # golang:1.26.10-alpine — includes a ca-certificates bundle that distrusts the
 # eMudhra intermediates (emSign Root TLS CA - G3, emSign ECC Root CA - G3).
 # Pinned by digest for reproducible builds; bump via Dependabot docker updates.
-FROM golang@sha256:5f1b98fa02fe396ebce2a0227a0e08309e11792915b9dd2e1f71053d7e7e6666 AS builder
+FROM golang@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS builder
 
 WORKDIR /src
 
