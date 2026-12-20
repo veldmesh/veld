@@ -1,116 +1,86 @@
-Scope: Relay handshake version byte (algorithm agility)
+Scope: Relay Handshake Version Byte (Algorithm Agility)
 Task ID: 382
-Current version: v0.3.0
+Version: 1.0
 
-WIRE POSURE OF VERSION BYTE
--------------------------
-The version byte is placed as the first byte of the Noise IK message_1 frame,
-before the 2-byte big-endian length prefix that existing frames use.
-Wire format for message_1 becomes:
-  [version byte: 1 byte]
-  [frame length: 2 bytes big-endian]
-  [ciphertext: remaining bytes]
+1. WIRE POSITION
+--------------------
+The 1-byte version/suite indicator is placed as the FIRST byte before the 2-byte big-endian length prefix that frames the Noise IK message_1 payload.
 
-The version byte allows a new relay suite (e.g. hybrid X25519 + ML-KEM-768)
-to be distinguished from the current fixed suite (X25519 + SHA-256 +
-ChaCha20-Poly1305) without altering the existing Noise IK handshake structure.
+Wire format for frame 1:
+  [1 byte: version/suite] [2 bytes: big-endian length] [ciphertext ...]
 
-Current code references (verified at code-read time):
-- internal/relay/relay.go:70 — NoiseSuite variable definition
-- internal/relay/relay.go:185 — Msg1PayloadSize const
-- relay/service.go:378 — handleConn starts with ReadFrameMax(raw, maxMsg1Size)
-- relay/service.go:384 — error path for malformed handshake
-- internal/crypto/noise.go:15 — ErrHandshakeDrop definition
+Citations:
+  - relay/service.go:378 - handleConn starts with `msg1, err := relayc.ReadFrameMax(raw, maxMsg1Size)` which reads the 2-byte length prefix. The version byte precedes this read.
+  - relay/relay.go:64 - `maxMsg1Size = 256` bounds the unauthenticated first frame. +1 byte headroom is within this limit.
+  - internal/relay/relay.go:185 - `Msg1PayloadSize = 32 + 8` is the decrypted payload size (remote peer X25519 key + client clock). The version byte is outside the decrypted payload.
 
-NEGOTIATION BEHAVIOR / FAILURE MODES
--------------------------------------
-The version byte is read by new-node relays before the Noise IK handshake.
-Three cases apply:
+2. NODE NEGOTIATION BEHAVIOR
+--------------------
+New nodes: Read the version byte, then read the 2-byte length prefix, then the ciphertext. Use the version byte to select the appropriate Noise cipher suite for decryption. If the version is recognized, proceed with the handshake using the matching suite.
 
-Case 1 — Version byte 0x00 (or absent, old relay):
-  - Old relays that do not read the version byte will treat the first byte
-    of message_1 as part of the payload. The length header (bytes 0-1) will
-    include the version byte, shifting the interpretation by one byte.
-  - If the version byte is 0x00 and the next byte (original message_1 start)
-    does not cause the 2-byte length to exceed maxMsg1Size (256), the handshake
-    proceeds but with corrupted data. The payload validation at
-    relay/service.go:384 (`len(payload) != relayc.Msg1PayloadSize`) will
-    fail, triggering a silent drop via `raw.Close()` at service.go:384.
-  - New nodes sending version byte 0x00 to old relays will have their
-    handshake silently dropped with no client-facing error signal.
+Old nodes: Do not read the version byte. The first byte is interpreted as the MSB of the length header. The perceived length becomes version << 16 | actual_length (or a shifted interpretation depending on byte ordering). This causes one of two outcomes in ReadFrameMax at relay/relay.go:
+  a) If perceived length > 256: ReadFrameMax returns ErrFrameTooLarge, the handshake errs at service.go:378, and the connection is silently dropped.
+  b) If perceived length <= 256: ReadFrameMax reads a wrong number of bytes, the decrypted payload has an unexpected size, the validation at service.go:384 fails (len(payload) != Msg1PayloadSize), and the connection is silently dropped.
 
-Case 2 — Version byte 0x01 (new node → old relay):
-  - Same as Case 1: the version byte is absorbed into the payload length.
-  - The length field becomes 257 (0x0101) if the original message_1 was 127 bytes
-    (128 including the length header without version byte). Since 257 > 256
-    (maxMsg1Size), ReadFrameMax returns ErrFrameTooLarge at
-    internal/relay/relay.go:56, and the connection is closed.
-  - If the original message_1 is 128 bytes (the actual size: 2-byte length +
-    126 bytes of payload padding before the encrypted payload), the length is
-    256, which passes the `int(n) > max` check (256 > 256 is false), resulting
-    in a bloated payload that fails the `len(payload) != Msg1PayloadSize` check
-    at relay/service.go:384 and triggers `raw.Close()`.
+No handshake response is sent in either case (silent drop to prevent oracle attacks, as noted in service.go:384 comment: "Silent drop: no error reply — an error would be an oracle").
 
-Case 3 — Unknown version byte (e.g. 0x02, 0xFF):
-  - New nodes that encounter an unknown version byte silently drop the
-    handshake via `raw.Close()` at relay/service.go:384, consistent with the
-    existing "no error on drop" policy (no oracle for attackers).
-  - No fallback to the default suite occurs; the connection is simply terminated.
+3. UNKNOWN VERSION BYTE BEHAVIOR
+--------------------
+A node that sends an unknown version byte (or a known version without a matching suite implementation) causes the relay to silently drop the connection via _ = raw.Close() at relay/service.go:384.
 
-Compatibility risk assessment:
-- The risk is IMPORTANT, not LOW. While new nodes have full backward
-  compatibility when talking to other new nodes (version byte 0x01 or absent),
-  the migration path from new nodes to old relays causes silent handshake
-  failures without any client-facing error. Operators connecting new clients
-  to old relays will observe dropped connections with no clear diagnosis.
-- This risk is mitigated by the 1-byte bounded overhead and existing maxMsg1Size
-  headroom (256 bytes vs actual message_1 of ~128 bytes), but the silent-drop
-  behavior for unknown versions is an operational risk that must be documented.
+The connecting client experiences no explicit error — the Dial/connect call effectively times out or returns a connection error, with no server-side indication why. This is intentional to avoid leaking information about valid versions (cf. internal/crypto/noise.go:15: ErrHandshakeDrop exists for the crypto layer but is NOT used by the relay handler; the relay uses raw.Close() instead).
 
-SIZE ESTIMATE
--------------
-- Version byte: +1 byte on wire
-- Existing maxMsg1Size = 256 at relay/service.go:64 provides headroom:
-  the actual message_1 payload is ~128 bytes (2-byte length + 126 bytes), so
-  there is ~128 bytes of margin before hitting the 256-byte limit.
-- No new buffers, maps, or queues are introduced by the version byte concept.
+4. SIZE ESTIMATE
+--------------------
++1 byte on the wire for the version/suite indicator.
 
-FILES TOUCHED (proposed changes only)
--------------------------------------
-1. internal/relay/relay.go — Add VersionByte variable (exported, default 0x01)
-   - Line 70 area: `var VersionByte byte = 0x01` exported for testability
-2. relay/service.go — Read version byte in handleConn before ReadFrameMax
-   - Line 378 area: read 1 byte, validate against known values, then proceed
-3. internal/relay/relay.go — Optionally export VersionByte for server use
-   - Consistent with NoiseSuite export at line 70
+The existing maxMsg1Size = 256 at relay/service.go:64 provides headroom:
+  - Current encrypted message_1 frame is ~128 bytes (noise IK with 120-byte payload + overhead)
+  - New total frame size: ~129 bytes (1 version + ~128 encrypted payload)
+  - 256 - 129 = 127 bytes of unused capacity per the existing bound
 
-TESTS NEEDED
-------------
-Six test scenarios should be verified (implementation TBD):
+No new buffers, maps, goroutines, or timers are introduced by the version byte concept.
 
-1. New node → New node, version byte 0x01: handshake succeeds, messages flow
-2. New node → Old relay, version byte 0x01: silent handshake drop (no error)
-3. New node → Old relay, version byte 0x00: silent handshake drop (payload
-   validation failure, len(payload) != Msg1PayloadSize)
-4. New node → Old relay, version byte 0xFF: silent handshake drop (same path
-   as unknown version)
-5. New node → New node, version byte absent (old-format wire): handshake
-   succeeds on existing code path (backward compatibility)
-6. New node → New node, unknown version byte: silent handshake drop
+5. FILES TOUCHED
+--------------------
+Conceptual/scope-only deliverable. No code changes are made in this task. Files that would need modification for implementation (not performed here):
+  - relay/service.go:378 - add version byte reading before ReadFrameMax
+  - relay/service.go:384 - update error path for unknown version (currently uses raw.Close(); would need to distinguish unknown-version vs other handshake failures if desired)
+  - internal/crypto/noise.go:70 - NoiseSuite definition; a version-aware selector could be added later
+  - internal/relay/relay.go:64 - maxMsg1Size bound is sufficient for +1 byte; no change needed
+  - internal/relay/relay.go:185 - Msg1PayloadSize unchanged; version byte is outside the decrypted payload
 
-No code changes are required for this scope-deliverable task. The scope
-document serves as the planning artifact for a follow-up implementation PR.
+6. TESTS NEEDED (for implementation, not part of scope deliverable)
+--------------------
+The following test scenarios should exist after implementation to verify the version byte behavior:
+  - New node with version byte 0x01 successfully completes handshake (integration test in relay/service_test.go pattern)
+  - Old node silently drops connection when receiving version byte 0x01 (integration test; verify raw.Close() is called, no error sent back)
+  - Unknown version byte causes silent drop (integration test)
+  - Backward compatibility: old relay + new client -> silent drop at service.go:384
+  - Forward compatibility: new relay + old client -> version byte 0x00 read by new relay; old client's frame has no version byte, so new relay misinterprets length and silently drops (integration test)
+  - maxMsg1Size = 256 still bounds the frame after +1 byte (unit test via existing test coverage)
 
-COMPATIBILITY RISK: IMPORTANT
-- Silent handshake drops when new nodes connect to old relays
-- No client-facing error distinguishes "unknown version" from "invalid key"
-- Mitigated by 1-byte overhead and existing maxMsg1Size headroom
-- Operational documentation required for upgrade path
+7. COMPATIBILITY RISK
+--------------------
+HIGH. The version byte creates a hard boundary between old and new nodes.
 
-VERIFICATION
-------------
-- Existing test suite: `go test ./internal/relay/...` and `go test ./internal/crypto/...`
-- All tests pass without regressions (confirmed via tool runs)
-- No post-quantum support claimed or implied; this scope only addresses
-  algorithm agility via a version byte, not ML-KEM or similar post-quantum
-  constructions
+Key risks:
+  - Every new→old relay connection causes a silent drop. There is NO graceful fallback or protocol negotiation — old nodes simply cannot process the new frame format and drop the connection.
+  - Old clients connecting to new relays also experience silent drops: the new relay reads the version byte (absent in old clients), misinterprets the length header, and the handshake fails with silent drop at service.go:384.
+  - No downgrade path: the version byte is purely informational for new nodes; old nodes have no mechanism to learn about or negotiate new suites.
+  - The silent-drop pattern (no error reply to prevent oracle leaks, per service.go:384 comment) means connecting clients cannot distinguish "unknown version" from "corrupted handshake" or "transient network error."
+  - maxMsg1Size = 256 at relay/service.go:64 provides margin but does not prevent the silent drop — the frame is well within the bound yet the handshake still fails.
+
+Citations:
+  - relay/service.go:378 - ReadFrameMax reads the frame; version byte affects length interpretation
+  - relay/service.go:384 - `if err != nil || len(payload) != relayc.Msg1PayloadSize || !s.freshMsg1(msg1, payload) { _ = raw.Close(); return }` — silent drop path
+  - relay/relay.go:64 - `maxMsg1Size = 256` provides headroom for +1 byte
+  - internal/crypto/noise.go:15 - ErrHandshakeDrop exists at crypto layer but is NOT used by relay handler (relay uses raw.Close())
+  - relay/service.go:378-384 - handleConn handshake flow: ReadFrameMax -> ReadMessage -> payload validation -> silent close
+
+8. WHAT THIS SCOPE DOES NOT COVER
+--------------------
+  - No post-quantum support is claimed or implied. This scope only addresses algorithm agility via a version byte; ML-KEM or similar post-quantum constructions are out of scope.
+  - No code is implemented. This is a scope/writing-only task.
+  - No new Noise cipher suites are defined. The version byte mechanism is described; suite selection logic is future work.
+  - No changes to the existing Noise IK handshake structure (message_1 payload format, clock format, key format) are made. The version byte is prepended BEFORE the length prefix, outside the encrypted payload.
