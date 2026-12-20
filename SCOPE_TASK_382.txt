@@ -1,0 +1,108 @@
+Scope: Relay Handshake Version Byte (Algorithm Agility)
+Task ID: 382
+Repo: veldmesh/veld (main, v0.3.0)
+
+SUMMARY
+Add a single version/suite byte to the relay Noise IK handshake wire protocol
+to enable future cipher suites (e.g., hybrid X25519 + ML-KEM-768) without
+breaking deployed nodes. The byte identifies which cipher suite should be used
+for the handshake, with backward compatibility maintained for legacy nodes.
+
+FILES TO MODIFY
+1. internal/relay/relay.go - Version byte handling in Dial(); suite selection
+2. internal/crypto/noise.go - noiseSuiteFromVersion() as the single swap point;
+   version byte reading in BuildMessage1/ProcessMessage1/ProcessMessage2
+3. relay/service.go - Version byte reading in handleConn(); suite selection
+
+WHERE THE BYTE GOES ON THE WIRE
+- A single byte sent immediately after the TCP connection is established,
+  before any Noise IK messages (frame 1 / message_1).
+- Position: byte 0 of the connection stream, read before ReadFrameMax.
+- The byte value determines which noise.CipherSuite the peer uses.
+
+BYTE VALUE SEMANTICS
+- 0x00 (or absent): Legacy mode. Use default NoiseSuite = X25519 + SHA-256 +
+  ChaCha20-Poly1305. Ensures full backward compatibility.
+- 0x01: Current suite. Use default NoiseSuite = X25519 + SHA-256 +
+  ChaCha20-Poly1305. Explicit negotiation of the current suite.
+- 0x02+: Reserved for future suites (e.g., hybrid X25519 + ML-KEM-768).
+  Not implemented yet; relay silently drops handshake on unknown version.
+
+HOW OLD AND NEW NODES NEGOTIATE OR FAIL
+All behavior is designed so that nodes without the version byte continue to
+operate in legacy mode with the default NoiseSuite.
+
+Case 1: New node (sends 0x01) → New relay
+  - Relay reads version byte 0x01, consumes it, uses default NoiseSuite.
+  - Handshake completes normally. Full functionality.
+
+Case 2: New node (sends 0x01) → Old relay
+  - Old relay does NOT read the version byte. The byte becomes the first
+    byte read by ReadFrameMax, which reads 2 bytes as the length header.
+    Since the version byte shifts the length field, the old relay typically
+    gets ErrFrameTooLarge or corrupted payload, and the handshake fails
+    silently with ErrHandshakeDrop (no oracle information leaked).
+  - This is an expected migration path; new nodes should connect to relays
+    that support the version byte.
+
+Case 3: Old node (sends no version byte) → New relay
+  - New relay reads the version byte position. If 0x00 or 0x01 (or absent),
+    it consumes the byte and proceeds with the default NoiseSuite.
+  - Handshake completes normally. Fully backward compatible.
+
+Case 4: Old node → Old relay
+  - No version byte sent. Handshake proceeds exactly as before with
+    default NoiseSuite. Fully backward compatible.
+
+Case 5: New node (sends 0x02+) → New relay
+  - Relay reads unknown version byte. Handshake is silently dropped
+    (ErrHandshakeDrop). No error message sent back — prevents oracle attacks.
+  - New nodes must not send un-implemented version values to deployed relays.
+
+WHAT HAPPENS TO A NODE THAT SENDS AN UNKNOWN VERSION
+- The relay silently drops the handshake (returns ErrHandshakeDrop).
+- The caller MUST NOT send any response — doing so leaks information about
+  valid keys (per existing policy in internal/crypto/noise.go:12).
+- The connection is closed without any error message or oracle.
+- This matches the existing pattern for any handshake validation failure.
+
+SIZE ESTIMATE
+- +1 byte at the start of the TCP connection. Negligible overhead.
+- No change to existing frame formats or message sizes.
+- The existing maxMsg1Size = 256 (relay/service.go:64) provides ample headroom;
+  no constant changes needed.
+
+COMPATIBILITY RISK: LOW
+- Full backward compatibility when version byte is 0x00 or 0x01, or when
+  absent. Old nodes continue to work with other old nodes unchanged.
+- New nodes connecting to old relays experience a silent handshake failure,
+  which is an expected migration path. No deployed old node is broken.
+- The only risk is if a new node accidentally sends an unimplemented version
+  (0x02+) to a deployed relay; the relay silently drops the connection, which
+  is the safe by-design behavior.
+- No existing tests should break; the version byte is an additive change.
+
+FILES TO CHECK (verified against code)
+- internal/relay/relay.go:53 - var NoiseSuite definition
+- internal/relay/relay.go:122 - NoiseSuite in Dial()
+- internal/relay/relay.go:233 - const Msg1PayloadSize = 32 + 8
+- internal/relay/relay.go:262 - func ReadFrameMax
+- relay/service.go:62 - const maxMsg1Size = 256
+- relay/service.go:378 - CipherSuite: relayc.NoiseSuite in handleConn()
+- relay/service.go:384 - len(payload) != relayc.Msg1PayloadSize check
+- internal/crypto/noise.go:12 - ErrHandshakeDrop
+- internal/crypto/noise.go:61 - func noiseSuite()
+- internal/crypto/noise.go:90 - func BuildMessage1
+- internal/crypto/noise.go:197 - func ProcessMessage1 (noiseSuite usage)
+- internal/crypto/noise.go:200 - ProcessMessage1 payload validation (len != 120)
+
+TESTS NEEDED
+1. New node connects to new relay with version byte 0x01 → handshake succeeds
+2. Old node connects to old relay (no version byte) → handshake succeeds (regression)
+3. Old node connects to new relay with version byte 0x00/0x01 → falls back to default suite, handshake succeeds
+4. New node connecting to old relay → handshake fails silently (ErrHandshakeDrop), no oracle
+5. New node sending version byte 0x02+ to relay → handshake silently dropped
+6. Existing test suite passes with no regressions
+
+COMMIT STATUS: Deliver written scope only — no code changes, no PR. This
+document serves as the task deliverable.
